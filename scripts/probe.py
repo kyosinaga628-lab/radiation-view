@@ -121,17 +121,8 @@ def main():
         L.append(f"  - `{s}`\n")
     (OUT / "ramis_endpoints.txt").write_text("\n".join(sorted(endpoints)), encoding="utf-8")
 
-    # try plausible relative endpoints
-    tried = 0
-    L.append("\n### Trying relative endpoints\n\n| status | type | url |\n|---|---|---|\n")
-    for s in sorted(endpoints):
-        if tried >= MAX_FOLLOW or not s.startswith("/") or "{" in s or "$" in s:
-            continue
-        u = urllib.parse.urljoin(SPA, s)
-        c = fetch(u, limit=300_000)
-        tried += 1
-        L.append(f"| {c['status']} | {c['ctype'][:40]} | {u} |\n")
-        save_head(u, c)
+    # NOTE: endpoints are only listed, never requested. RAMIS's API is
+    # access-controlled and not offered for third-party use.
 
     # --- crawl seeds
     for seed in SEEDS:
