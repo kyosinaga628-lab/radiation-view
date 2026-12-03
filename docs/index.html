@@ -4,455 +4,446 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <title>全国の放射線量マップ</title>
-<meta name="description" content="あなたの近くの放射線量は、いつもどおり？ 全国47地点のモニタリングポストの値を、身近なものさしで見られる地図です。">
+<meta name="description" content="全国47地点のモニタリングポスト（環境放射能水準調査）の空間線量率を、平常時の範囲や判断の目安とあわせて地図で表示します。">
 <link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css">
 <style>
 :root{
-  --bg:#f4f8fb; --card:#fff; --line:#e6edf3; --ink:#18232f; --ink2:#5a6978; --ink3:#93a1ae;
-  --blue:#2f7de1; --blue-soft:#eaf3fe; --mint:#12a57a; --mint-soft:#e3f7ef; --amber:#e08a00; --amber-soft:#fff3dc; --gray-soft:#eef2f6;
-  --grad:linear-gradient(135deg,#2f7de1 0%,#20b3a2 100%);
-  --shadow:0 10px 30px rgba(24,52,84,.14),0 2px 6px rgba(24,52,84,.06);
-  font-family:"Hiragino Sans","Noto Sans JP","Yu Gothic UI","Meiryo",system-ui,sans-serif;
-  color:var(--ink); background:var(--bg); -webkit-text-size-adjust:100%;
+  --bg:#fff; --fg:#0a0a0a; --muted:#737373; --muted2:#a3a3a3; --border:#e5e5e5; --border2:#d4d4d4; --soft:#f5f5f5; --soft2:#fafafa;
+  --green:#348641; --green-d:#2b6e36; --green-soft:#eef6ef; --link:#1447e6;
+  --hi:#0f3d7c; --hi-soft:#e8eefa;
+  --radius:8px; --header:52px;
+  font-family:system-ui,-apple-system,"Hiragino Sans","Noto Sans JP","Yu Gothic UI","Meiryo",sans-serif;
+  font-size:14px; color:var(--fg); background:var(--bg); -webkit-text-size-adjust:100%;
 }
 *{box-sizing:border-box}
 html,body{margin:0;height:100%;overflow:hidden}
-button{font:inherit;color:inherit;cursor:pointer;-webkit-tap-highlight-color:transparent}
+button,select{font:inherit;color:inherit}
+button{cursor:pointer}
 .num{font-variant-numeric:tabular-nums}
-#map{position:fixed;inset:0;background:#e9f1f7}
+svg.i{width:16px;height:16px;flex:none;stroke:currentColor;fill:none;stroke-width:2;stroke-linecap:round;stroke-linejoin:round}
+
+/* header */
+header{position:fixed;z-index:1002;top:0;left:0;right:0;height:calc(var(--header) + env(safe-area-inset-top));padding:env(safe-area-inset-top) 12px 0;
+  background:#fff;border-bottom:1px solid var(--border);display:flex;align-items:center;gap:10px}
+header h1{font-size:16px;margin:0;font-weight:700;white-space:nowrap}
+header .meta{font-size:12px;color:var(--muted);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+header .sp{flex:1}
+.btn{display:inline-flex;align-items:center;justify-content:center;gap:6px;height:36px;padding:0 12px;border-radius:6px;border:1px solid var(--border2);
+  background:#fff;font-size:13.5px;font-weight:500;white-space:nowrap;box-shadow:0 1px 2px rgba(0,0,0,.05);transition:background .15s,border-color .15s,color .15s;text-decoration:none;color:var(--fg)}
+.btn:hover{border-color:var(--green);background:var(--green);color:#fff}
+.btn.primary{background:var(--green);border-color:var(--green);color:#fff}
+.btn.primary:hover{background:var(--green-d);border-color:var(--green-d)}
+.btn.block{width:100%;height:44px;font-size:14.5px}
+.btn.sm{height:30px;padding:0 10px;font-size:12.5px}
+
+/* map */
+#map{position:fixed;top:calc(var(--header) + env(safe-area-inset-top));left:0;right:0;bottom:0;background:#eef2f5}
 .leaflet-control-attribution{font-size:10px}
-.lbl{background:#fff;border:0;border-radius:8px;box-shadow:0 2px 6px rgba(0,0,0,.14);padding:2px 7px;font-size:11.5px;font-weight:700;color:var(--ink)}
+.lbl{background:#fff;border:1px solid var(--border2);border-radius:4px;box-shadow:0 1px 2px rgba(0,0,0,.08);padding:1px 5px;font-size:11px;font-weight:600;color:var(--fg)}
 .lbl:before{display:none}
+.legend{position:fixed;z-index:1000;right:10px;background:#fff;border:1px solid var(--border);border-radius:var(--radius);box-shadow:0 1px 3px rgba(0,0,0,.08);
+  padding:8px 10px;font-size:11.5px;top:calc(var(--header) + env(safe-area-inset-top) + 10px)}
+.legend .r{display:flex;align-items:center;gap:6px;line-height:1.9}
+.legend .sw{width:11px;height:11px;border-radius:50%;border:1.5px solid #fff;box-shadow:0 0 0 1px rgba(0,0,0,.2)}
 
-/* top bar */
-.top{position:fixed;z-index:1000;top:calc(env(safe-area-inset-top) + 12px);left:12px;right:12px;display:flex;gap:8px;align-items:center;pointer-events:none}
-.top>*{pointer-events:auto}
-.pill{background:var(--card);border-radius:999px;box-shadow:var(--shadow);padding:9px 15px;font-size:14px;font-weight:800;display:flex;align-items:center;gap:8px;white-space:nowrap;border:0}
-.pill .sub{font-weight:500;color:var(--ink2);font-size:12px}
-.spacer{flex:1}
-.progress{gap:6px;font-size:12px;font-weight:700;color:var(--ink2)}
-.progress .dots{display:flex;gap:5px}
-.progress .dots i{width:9px;height:9px;border-radius:50%;background:#d6e0ea;transition:background .3s,transform .3s}
-.progress .dots i.on{background:var(--mint);transform:scale(1.15)}
-.round{width:46px;height:46px;border-radius:50%;border:0;background:var(--card);box-shadow:var(--shadow);display:grid;place-items:center;flex:none}
-
-/* card */
-.card{position:fixed;z-index:1001;background:var(--card);box-shadow:var(--shadow);overflow:auto;-webkit-overflow-scrolling:touch}
+/* panel */
+.panel{position:fixed;z-index:1001;background:#fff;overflow:auto;-webkit-overflow-scrolling:touch}
 @media (max-width:799px){
-  .card{left:8px;right:8px;bottom:calc(env(safe-area-inset-bottom) + 8px);border-radius:24px;max-height:64vh}
-  .pill .sub{display:none}
+  .panel{left:0;right:0;bottom:0;max-height:62vh;border-top:1px solid var(--border);border-radius:var(--radius) var(--radius) 0 0;box-shadow:0 -4px 16px rgba(0,0,0,.08);padding-bottom:env(safe-area-inset-bottom)}
+  header .meta{display:none}
+  .hide-sm{display:none}
+  .legend{left:8px;right:8px;top:calc(var(--header) + env(safe-area-inset-top) + 6px);display:flex;flex-wrap:wrap;gap:2px 10px;padding:4px 8px;font-size:10.5px}
+  .legend .r{line-height:1.6;gap:4px}
+  .legend .sw{width:9px;height:9px}
+  .legend .full{display:none}
+  #timebar{top:calc(var(--header) + env(safe-area-inset-top) + 40px)}
 }
 @media (min-width:800px){
-  .card{left:16px;bottom:16px;width:400px;border-radius:26px;max-height:calc(100vh - 100px)}
+  .legend .short{display:none}
 }
-.screen{padding:18px 18px 20px;animation:slideIn .32s cubic-bezier(.2,.8,.2,1)}
-@keyframes slideIn{from{opacity:0;transform:translateY(14px)}to{opacity:1;transform:none}}
-.head{display:flex;align-items:center;gap:10px;margin-bottom:6px}
-.back{width:40px;height:40px;border-radius:50%;border:0;background:var(--gray-soft);font-size:20px;flex:none}
-.eyebrow{font-size:12px;color:var(--ink2);font-weight:600}
-h2{font-size:21px;margin:0;line-height:1.3}
+@media (min-width:800px){
+  .panel{top:calc(var(--header) + env(safe-area-inset-top));left:0;bottom:0;width:380px;border-right:1px solid var(--border)}
+  #map{left:380px}
+}
+.sec{padding:16px}
+.sec + .sec{border-top:1px solid var(--border)}
+.crumb{display:inline-flex;align-items:center;gap:4px;font-size:13px;color:var(--muted);background:none;border:0;padding:0;margin-bottom:10px}
+.crumb:hover{color:var(--fg)}
+h2{font-size:18px;margin:0;font-weight:700}
+h3{font-size:13px;margin:0 0 8px;font-weight:700;color:var(--fg)}
 p{margin:0}
-.lead{font-size:14px;line-height:1.75;color:var(--ink2);margin-top:8px}
+.sub{font-size:12.5px;color:var(--muted);margin-top:2px}
+.text{font-size:13.5px;line-height:1.75;color:#404040}
 
-/* hero status */
-.hero{display:flex;align-items:center;gap:14px;margin:4px 0 14px}
-.badge-big{width:62px;height:62px;border-radius:20px;display:grid;place-items:center;font-size:30px;font-weight:900;flex:none}
-.badge-big.ok{background:var(--mint-soft);color:var(--mint)}
-.badge-big.hi{background:var(--amber-soft);color:var(--amber)}
-.hero h2 small{display:block;font-size:12.5px;font-weight:500;color:var(--ink2);margin-top:3px}
+.status{display:flex;gap:10px;align-items:flex-start;border:1px solid var(--border);border-left:4px solid var(--green);border-radius:6px;padding:10px 12px;background:var(--green-soft)}
+.status.hi{border-left-color:var(--hi);background:var(--hi-soft)}
+.status svg{margin-top:2px;color:var(--green)} .status.hi svg{color:var(--hi)}
+.status b{display:block;font-size:14.5px}
+.status span{font-size:12.5px;color:var(--muted)}
+select{width:100%;height:44px;border:1px solid var(--border2);border-radius:6px;padding:0 10px;background:#fff;font-size:14px;margin-top:8px}
+.menu{list-style:none;margin:0;padding:0;border:1px solid var(--border);border-radius:var(--radius);overflow:hidden}
+.menu button{width:100%;display:flex;align-items:center;gap:10px;background:#fff;border:0;border-bottom:1px solid var(--border);padding:12px 12px;text-align:left;min-height:52px}
+.menu li:last-child button{border-bottom:0}
+.menu button:hover{background:var(--soft2)}
+.menu .t{flex:1}
+.menu .t b{display:block;font-size:14px;font-weight:600}
+.menu .t small{font-size:12px;color:var(--muted)}
+.menu .n{width:22px;height:22px;border-radius:50%;border:1px solid var(--border2);display:grid;place-items:center;font-size:11.5px;color:var(--muted);flex:none}
+.menu .n.done{background:var(--green);border-color:var(--green);color:#fff}
+.menu .chev{color:var(--muted2)}
 
-/* buttons */
-.cta{position:relative;width:100%;border:0;border-radius:16px;background:var(--grad);color:#fff;font-weight:800;font-size:16px;padding:15px 18px;
-  display:flex;align-items:center;justify-content:center;gap:10px;box-shadow:0 8px 20px rgba(47,125,225,.32);transition:transform .12s;text-decoration:none}
-.cta:active{transform:scale(.97)}
-.cta.pulse::after{content:"";position:absolute;inset:-4px;border-radius:20px;border:3px solid #2f7de1;opacity:0;animation:ring 1.8s ease-out infinite;pointer-events:none}
-@keyframes ring{0%{opacity:.55;transform:scale(.96)}100%{opacity:0;transform:scale(1.06)}}
-.cta .arrow{transition:transform .2s}.cta:hover .arrow{transform:translateX(3px)}
-.ghost{width:100%;border:1.5px solid var(--line);background:var(--card);border-radius:16px;padding:13px 16px;font-weight:700;font-size:14.5px;margin-top:12px;display:flex;align-items:center;justify-content:center;gap:8px;color:var(--ink);text-decoration:none}
-.tiles{display:grid;grid-template-columns:1fr 1fr;gap:10px;margin-top:12px}
-.tile{border:0;background:var(--blue-soft);border-radius:18px;padding:14px 12px;text-align:left;display:flex;flex-direction:column;gap:5px;min-height:90px;transition:transform .12s}
-.tile:active{transform:scale(.97)}
-.tile .ic{font-size:20px;line-height:1}
-.tile b{font-size:14px}
-.tile span{font-size:11.5px;color:var(--ink2);line-height:1.4}
-.tile.mint{background:var(--mint-soft)} .tile.amber{background:var(--amber-soft)}
-.tile.done{box-shadow:inset 0 0 0 2px var(--mint)}
-.tile.done b::after{content:" ✓";color:var(--mint)}
-select{width:100%;margin-top:10px;border:1.5px solid var(--line);border-radius:14px;padding:12px;font:inherit;font-size:15px;background:#fff;color:var(--ink)}
+.value{display:flex;align-items:baseline;gap:6px;margin-top:12px}
+.value .v{font-size:36px;font-weight:700;letter-spacing:-.02em}
+.value .u{font-size:13px;color:var(--muted)}
+.tag{display:inline-flex;align-items:center;gap:5px;border:1px solid;border-radius:4px;padding:2px 8px;font-size:12.5px;font-weight:600;margin-top:6px}
+.tag.ok{color:var(--green);border-color:#b9dcbf;background:var(--green-soft)}
+.tag.hi{color:var(--hi);border-color:#b9c9ea;background:var(--hi-soft)}
+.tag.miss{color:var(--muted);border-color:var(--border2);background:var(--soft)}
+table.kv{width:100%;border-collapse:collapse;font-size:13px}
+table.kv th{text-align:left;font-weight:500;color:var(--muted);padding:8px 8px 8px 0;width:44%;vertical-align:top;border-bottom:1px solid var(--border)}
+table.kv td{padding:8px 0;border-bottom:1px solid var(--border);font-weight:600}
+table.kv tr:last-child th,table.kv tr:last-child td{border-bottom:0}
+table.kv td small{display:block;font-weight:400;color:var(--muted);font-size:11.5px}
 
-/* station */
-.big{display:flex;align-items:baseline;gap:6px;margin-top:8px}
-.big .v{font-size:46px;font-weight:900;letter-spacing:-.03em}
-.big .u{color:var(--ink2);font-size:14px;font-weight:600}
-.chip{display:inline-flex;align-items:center;gap:6px;border-radius:999px;padding:6px 12px;font-size:13px;font-weight:800}
-.chip.ok{background:var(--mint-soft);color:var(--mint)} .chip.hi{background:var(--amber-soft);color:var(--amber)} .chip.miss{background:var(--gray-soft);color:var(--ink2)}
-.facts{display:grid;gap:8px;margin-top:14px}
-.fact{display:flex;gap:12px;align-items:center;background:var(--bg);border-radius:16px;padding:12px 14px}
-.fact .ic{width:38px;height:38px;border-radius:12px;background:#fff;display:grid;place-items:center;font-size:19px;flex:none}
-.fact .t{font-size:12px;color:var(--ink2)}
-.fact .b{font-size:15.5px;font-weight:800;margin-top:1px}
-.fact .b small{font-size:12px;font-weight:600;color:var(--ink2)}
-
-/* gauge */
-.gauge{margin-top:8px}
-.gauge .bar{position:relative;height:16px;display:flex;gap:3px;margin-top:34px}
-.gauge .seg{height:100%;border-radius:6px}
-.gauge .pin{position:absolute;bottom:22px;transform:translateX(-50%);display:flex;flex-direction:column;align-items:center;animation:drop .6s cubic-bezier(.2,1.4,.4,1)}
-@keyframes drop{from{transform:translate(-50%,-14px);opacity:0}to{transform:translate(-50%,0);opacity:1}}
-.gauge .pin b{background:var(--ink);color:#fff;font-size:11px;padding:3px 8px;border-radius:8px;white-space:nowrap}
-.gauge .pin i{width:0;height:0;border-left:6px solid transparent;border-right:6px solid transparent;border-top:7px solid var(--ink)}
-.gauge .marks{position:relative;height:30px;margin-top:5px;font-size:10.5px;color:var(--ink2)}
-.gauge .marks span{position:absolute;transform:translateX(-50%);text-align:center;line-height:1.25;white-space:nowrap}
+.gauge .bar{position:relative;display:flex;gap:2px;height:12px;margin-top:30px}
+.gauge .seg{height:100%;border-radius:2px}
+.gauge .pin{position:absolute;bottom:18px;transform:translateX(-50%);display:flex;flex-direction:column;align-items:center}
+.gauge .pin b{background:var(--fg);color:#fff;font-size:11px;font-weight:600;padding:2px 6px;border-radius:4px;white-space:nowrap}
+.gauge .pin i{width:0;height:0;border-left:5px solid transparent;border-right:5px solid transparent;border-top:6px solid var(--fg)}
+.gauge .marks{position:relative;height:28px;margin-top:4px;font-size:10.5px;color:var(--muted)}
+.gauge .marks span{position:absolute;transform:translateX(-50%);text-align:center;line-height:1.3;white-space:nowrap}
 .gauge .marks span:last-child{transform:translateX(-85%)}
-.gauge .cap{font-size:12.5px;color:var(--ink2);margin-top:4px;line-height:1.6}
-.gauge .cap b{color:var(--ink)}
-.box{border:1.5px solid var(--line);border-radius:18px;padding:14px;margin-top:14px}
-.box h3{margin:0 0 4px;font-size:14px;display:flex;align-items:center;gap:10px}
-.play{width:40px;height:40px;border-radius:50%;border:0;background:var(--grad);color:#fff;font-size:14px;display:grid;place-items:center;flex:none;box-shadow:0 4px 12px rgba(47,125,225,.35)}
-.chart svg,.strip svg{display:block;width:100%;height:auto;margin-top:6px}
-.note{font-size:12px;color:var(--ink2);line-height:1.6;margin-top:6px}
-.next{margin-top:16px}
-.toast{position:fixed;z-index:2000;left:50%;top:calc(env(safe-area-inset-top) + 72px);transform:translate(-50%,-20px);opacity:0;background:var(--ink);color:#fff;
-  padding:12px 18px;border-radius:16px;font-size:14px;font-weight:700;box-shadow:var(--shadow);transition:all .35s cubic-bezier(.2,.8,.2,1);width:max-content;max-width:min(92vw,460px);text-align:center;pointer-events:none}
-.toast.show{opacity:1;transform:translate(-50%,0)}
-.timebar{position:fixed;z-index:1000;left:50%;transform:translateX(-50%);top:calc(env(safe-area-inset-top) + 70px);background:var(--card);border-radius:999px;box-shadow:var(--shadow);
-  padding:9px 18px;font-weight:800;font-size:16px;display:none;align-items:center;gap:10px;white-space:nowrap}
+.gauge .cap{font-size:12.5px;color:#404040;margin-top:6px;line-height:1.65}
+.chart svg,.strip svg{display:block;width:100%;height:auto}
+.row{display:flex;align-items:center;justify-content:space-between;gap:8px;margin-bottom:6px}
+.note{font-size:12px;color:var(--muted);line-height:1.65;margin-top:6px}
+.big-num{font-size:30px;font-weight:700;color:var(--green)}
+.timebar{position:fixed;z-index:1000;left:50%;transform:translateX(-50%);top:calc(var(--header) + env(safe-area-inset-top) + 10px);background:#fff;border:1px solid var(--border);border-radius:6px;
+  box-shadow:0 1px 3px rgba(0,0,0,.1);padding:6px 12px;font-weight:700;font-size:14px;display:none;gap:10px;align-items:center;white-space:nowrap}
+@media (min-width:800px){.timebar{left:calc(50% + 190px)}}
 .timebar.on{display:flex}
-.timebar small{font-weight:700;color:var(--mint);font-size:12.5px}
-.faq details{border-top:1px solid var(--line);padding:12px 0}
-.faq summary{font-weight:700;font-size:14px;list-style:none;cursor:pointer;display:flex;justify-content:space-between;gap:8px}
+.timebar small{font-weight:500;color:var(--muted);font-size:12px}
+.faq details{border-bottom:1px solid var(--border);padding:11px 0}
+.faq summary{font-weight:600;font-size:13.5px;list-style:none;cursor:pointer;display:flex;justify-content:space-between;gap:8px}
 .faq summary::-webkit-details-marker{display:none}
-.faq summary::after{content:"＋";color:var(--blue)} .faq details[open] summary::after{content:"－"}
-.faq p{font-size:13px;line-height:1.75;color:var(--ink2);margin-top:8px}
-.foot{font-size:10.5px;color:var(--ink3);line-height:1.6;margin-top:16px}
-.foot a{color:var(--ink2)}
-@media (prefers-reduced-motion:reduce){*{animation:none!important;transition:none!important}}
+.faq summary::after{content:"+";color:var(--muted)} .faq details[open] summary::after{content:"−"}
+.faq p{font-size:13px;line-height:1.75;color:#404040;margin-top:6px}
+.foot{font-size:11px;color:var(--muted2);line-height:1.6}
+.foot a{color:var(--muted)}
+a{color:var(--link)}
 </style>
 </head>
 <body>
+<header>
+  <h1>全国の放射線量マップ</h1>
+  <span class="meta" id="hdr-meta"></span>
+  <span class="sp"></span>
+  <button class="btn" id="b-locate" type="button" title="現在地から近い地点を表示">
+    <svg class="i" viewBox="0 0 24 24"><circle cx="12" cy="12" r="4"/><path d="M12 2v3M12 19v3M2 12h3M19 12h3"/></svg><span class="hide-sm">現在地</span></button>
+  <button class="btn" id="b-help" type="button">見かた</button>
+</header>
 <div id="map" role="application" aria-label="全国の測定地点の地図"></div>
-
-<div class="top">
-  <div class="pill">放射線量マップ <span class="sub" id="date-sub"></span></div>
-  <div class="spacer"></div>
-  <button class="pill progress" id="progress" type="button" aria-label="たんけんの進み具合"><span>たんけん</span><span class="dots"><i></i><i></i><i></i><i></i></span></button>
-  <button class="round" id="locate" type="button" aria-label="現在地の近くの地点を見る" title="近くの地点">
-    <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="#2f7de1" stroke-width="2.2" stroke-linecap="round"><circle cx="12" cy="12" r="4"/><path d="M12 2v3M12 19v3M2 12h3M19 12h3"/></svg>
-  </button>
-</div>
+<div class="legend" id="legend"></div>
 <div class="timebar" id="timebar"><span id="tb-date" class="num"></span><small id="tb-ok"></small></div>
-<div class="toast" id="toast" role="status" aria-live="polite"></div>
-<section class="card" id="card"></section>
+<section class="panel" id="panel" aria-live="polite"></section>
 
 <script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
 <script>
 "use strict";
-/* ===== constants ===== */
-const LEVELS = [[0.01,0.5,"#2f7de1"],[0.5,20,"#12b04a"],[20,500,"#f5b100"],[500,1000,"#e04646"]]; // 規制委員会 RAMIS と同じ4段階
-const XRAY_USV = 60;               // 胸部X線撮影1回 約0.06 mSv
-const RAMP = ["#bcd8fb","#8cbdf5","#5a9fee","#2f7de1","#1d63c2","#164f9e","#0f3d7c"];
+/* 空間線量率の4段階（原子力規制委員会「放射線モニタリング情報共有・公表システム」と同じ区分） */
+const LEVELS = [[0.01,0.5,"#2f7de1","0.5 μSv/h 未満","0.5未満"],[0.5,20,"#16a34a","0.5〜20 μSv/h","0.5〜20"],[20,500,"#f5b100","20〜500 μSv/h","20〜500"],[500,1000,"#e40014","500 μSv/h 以上","500以上"]];
+const XRAY_USV = 60;   // 胸部X線撮影1回 約0.06 mSv
+const RAMP = ["#bedbff","#90c5ff","#5a9fee","#2f7de1","#1d63c2","#164f9e","#0f3d7c"];
 const DAY = 864e5, $ = s => document.querySelector(s);
 const fmt = v => v == null ? "—" : v.toFixed(3);
 const jp = iso => { const [y,m,d] = iso.split("-"); return `${+y}年${+m}月${+d}日`; };
 const short = p => p.replace(/[都府県]$/,"");
-const STEPS = ["look","play","compare","why"];
-const store = {get:(k,d) => { try { return JSON.parse(localStorage.getItem(k)) ?? d; } catch { return d; } }, set:(k,v) => { try { localStorage.setItem(k, JSON.stringify(v)); } catch {} }};
+const ICON = {
+  check:'<svg class="i" viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="m8 12 3 3 5-6"/></svg>',
+  up:'<svg class="i" viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="M12 16V8M8.5 11.5 12 8l3.5 3.5"/></svg>',
+  loc:'<svg class="i" viewBox="0 0 24 24"><circle cx="12" cy="12" r="4"/><path d="M12 2v3M12 19v3M2 12h3M19 12h3"/></svg>',
+  chev:'<svg class="i chev" viewBox="0 0 24 24"><path d="m9 6 6 6-6 6"/></svg>',
+  back:'<svg class="i" viewBox="0 0 24 24"><path d="m15 6-6 6 6 6"/></svg>',
+  play:'<svg class="i" viewBox="0 0 24 24" style="fill:currentColor;stroke:none"><path d="M8 5v14l11-7z"/></svg>',
+  stop:'<svg class="i" viewBox="0 0 24 24" style="fill:currentColor;stroke:none"><rect x="6" y="6" width="12" height="12" rx="1"/></svg>',
+};
+const STEPS = [["play","1年間の変化を再生","毎日どのくらい変わるかを見る"],["compare","全国の地点と比較","高い地点・低い地点の理由"],["learn","数値の見かた","単位と判断の目安"]];
+const S = {st:[], by:{}, ser:null, start:0, last:0, idx:0, sel:null, view:"home", markers:{}, playing:false, done:{}};
 
-const S = {st:[], by:{}, ser:null, start:0, last:0, idx:0, sel:null, view:"home", markers:{}, playing:false,
-  done: store.get("rv-done", {}), seen: new Set(store.get("rv-seen", []))};
-
-/* ===== data helpers ===== */
+/* ---------- data ---------- */
 const val = (id, i) => { const v = S.ser[id][i]; return v == null ? null : v / 1000; };
 const iso = i => new Date(S.start + i * DAY).toISOString().slice(0,10);
 function status(st, v){
-  if (v == null) return {k:"miss", t:"データなし", i:"–"};
-  if (v > st.p99) return {k:"hi", t:"いつもより少し高め", i:"↑"};
-  return {k:"ok", t:"いつもどおり", i:"✓"};
+  if (v == null) return {k:"miss", t:"欠測"};
+  if (v > st.p99) return {k:"hi", t:"平常の範囲より高め"};
+  return {k:"ok", t:"平常の範囲内"};
 }
+const levelOf = v => LEVELS.find(([a,b]) => v < b) || LEVELS[3];
 function rampColor(v){
   const t = Math.max(0, Math.min(1, (Math.log(v) - Math.log(0.015)) / (Math.log(0.12) - Math.log(0.015))));
   return RAMP[Math.round(t * (RAMP.length - 1))];
 }
 function rankOf(id, i){
-  const arr = S.st.map(s => ({id:s.id, v:val(s.id, i)})).filter(x => x.v != null).sort((a,b) => b.v - a.v);
-  return {rank: arr.findIndex(x => x.id === id) + 1, n: arr.length};
+  const a = S.st.map(s => ({id:s.id, v:val(s.id, i)})).filter(x => x.v != null).sort((x,y) => y.v - x.v);
+  return {rank: a.findIndex(x => x.id === id) + 1, n: a.length};
 }
 function countOk(i){ let ok = 0, miss = 0; for (const s of S.st){ const v = val(s.id, i); if (v == null) miss++; else if (v <= s.p99) ok++; } return {ok, miss, n:S.st.length}; }
-const nextStep = (skip) => STEPS.find(s => !S.done[s] && s !== skip);
-function markDone(step){
-  if (S.done[step]) return;
-  S.done[step] = true; store.set("rv-done", S.done); renderProgress();
-  const n = STEPS.filter(s => S.done[s]).length;
-  toast(n === STEPS.length ? "🎉 たんけん完了！これで放射線のニュースも落ち着いて読めます" : `✓ たんけん ${n}/4 クリア`);
-}
-function renderProgress(){ document.querySelectorAll("#progress i").forEach((d,k) => d.classList.toggle("on", !!S.done[STEPS[k]])); }
-let toastT; function toast(msg, ms = 2800){ const t = $("#toast"); t.textContent = msg; t.classList.add("show"); clearTimeout(toastT); toastT = setTimeout(() => t.classList.remove("show"), ms); }
 
-/* ===== map ===== */
+/* ---------- map ---------- */
 const map = L.map("map", {zoomControl:false, minZoom:4, maxZoom:13, zoomSnap:.25});
+L.control.zoom({position:"bottomright"}).addTo(map);
 L.tileLayer("https://cyberjapandata.gsi.go.jp/xyz/pale/{z}/{x}/{y}.png", {attribution:'<a href="https://maps.gsi.go.jp/development/ichiran.html" target="_blank" rel="noopener">地理院タイル</a>'}).addTo(map);
 const JAPAN = [[26.0,127.6],[45.5,145.8]];
 const mobile = () => innerWidth < 800;
-const cardH = () => mobile() ? $("#card").offsetHeight + 16 : 0;
-const cardW = () => mobile() ? 0 : 432;
-function fitJapan(){ map.fitBounds(JAPAN, {paddingTopLeft:[10 + cardW(), 70], paddingBottomRight:[10, 10 + cardH()]}); }
+const panelH = () => mobile() ? $("#panel").offsetHeight : 0;
+function fitJapan(){ map.fitBounds(JAPAN, {paddingTopLeft:[10, mobile() ? 34 : 10], paddingBottomRight:[mobile() ? 10 : 150, 10 + panelH()]}); }
 function flyTo(st, z = 7){
-  const pt = map.project([st.lat, st.lon], z).add([-cardW() / 2, cardH() / 2 - 30]);
-  map.flyTo(map.unproject(pt, z), z, {duration:.7});
+  const pt = map.project([st.lat, st.lon], z).add([0, panelH() / 2]);
+  map.flyTo(map.unproject(pt, z), z, {duration:.6});
 }
 function styleOf(st){
   const v = val(st.id, S.idx), sel = S.sel === st.id;
-  const s = {radius: sel ? 13 : 9, weight: sel ? 4 : 2.5, color: sel ? "#18232f" : "#fff", opacity:1, fillOpacity:1, dashArray:null};
-  if (v == null) return {...s, fillColor:"#fff", color:"#a8b5c2", dashArray:"3 3"};
+  const s = {radius: sel ? 11 : 8, weight: sel ? 3 : 2, color: sel ? "#0a0a0a" : "#fff", opacity:1, fillOpacity:1, dashArray:null};
+  if (v == null) return {...s, fillColor:"#fff", color:"#a3a3a3", dashArray:"3 3"};
   if (S.view === "compare") return {...s, fillColor: rampColor(v)};
-  return {...s, fillColor: status(st, v).k === "hi" ? "#f0a020" : "#1cb487"};
+  if (status(st, v).k === "hi") return {...s, fillColor: levelOf(v)[2], color: sel ? "#0a0a0a" : "#0f3d7c", weight: 3.5, radius: sel ? 11 : 10};
+  return {...s, fillColor: levelOf(v)[2]};
 }
 function drawMarkers(){
-  const showLbl = map.getZoom() >= (S.view === "compare" ? 6 : 6.5);
+  const showAll = map.getZoom() >= 6.5;
   for (const st of S.st){
-    const m = S.markers[st.id], v = val(st.id, S.idx);
+    const m = S.markers[st.id], v = val(st.id, S.idx), hi = v != null && status(st, v).k === "hi";
     m.setStyle(styleOf(st));
-    m.setTooltipContent(`${short(st.pref)} ${v == null ? "–" : S.view === "compare" ? fmt(v) : status(st, v).i}`);
-    if (showLbl || S.sel === st.id) m.openTooltip(); else m.closeTooltip();
+    m.setTooltipContent(`${short(st.pref)} ${v == null ? "欠測" : fmt(v)}${hi && S.view !== "compare" ? " ↑" : ""}`);
+    if (showAll || (hi && S.view !== "compare") || S.sel === st.id) m.openTooltip(); else m.closeTooltip();
     if (S.sel === st.id) m.bringToFront();
   }
+  renderLegend();
 }
 function buildMarkers(){
   for (const st of S.st){
     const m = L.circleMarker([st.lat, st.lon], styleOf(st)).addTo(map);
-    m.bindTooltip("", {permanent:true, direction:"top", offset:[0,-9], className:"lbl"});
+    m.bindTooltip("", {permanent:true, direction:"top", offset:[0,-8], className:"lbl"});
     m.on("click", e => { L.DomEvent.stopPropagation(e); openStation(st.id); });
     S.markers[st.id] = m;
   }
   map.on("zoomend", drawMarkers);
-  map.on("click", () => { if (S.view !== "home" && !S.playing) go("home"); });
 }
-function popAll(){
-  S.st.forEach((st,k) => setTimeout(() => {
-    const m = S.markers[st.id]; m.setRadius(17); setTimeout(() => m.setRadius(9), 200);
-    const c = $("#why-count"); if (c) c.textContent = k + 1;
-  }, k * 50));
+function renderLegend(){
+  const el = $("#legend");
+  if (S.view === "compare"){
+    el.innerHTML = `<div style="font-weight:600;margin-bottom:4px">0.5 μSv/h 未満の中での高低</div>
+      <div style="height:8px;width:140px;border-radius:2px;background:linear-gradient(90deg,${RAMP.join(",")})"></div>
+      <div style="display:flex;justify-content:space-between;color:var(--muted)"><span>低い</span><span>高い</span></div>`;
+    return;
+  }
+  el.innerHTML = LEVELS.map(([a,b,c,t,sh]) => `<div class="r"><span class="sw" style="background:${c}"></span><span class="full">${t}</span><span class="short">${sh}</span></div>`).join("") +
+    `<div class="r"><span class="sw" style="background:#fff;box-shadow:0 0 0 1px #a3a3a3"></span>欠測</div><div class="r short" style="color:var(--muted)">μSv/h</div>`;
 }
 
-/* ===== gauge & charts ===== */
+/* ---------- parts ---------- */
 function gauge(v){
   const lo = Math.log10(0.01), hi = Math.log10(1000), P = u => (Math.log10(u) - lo) / (hi - lo) * 100;
   const segs = LEVELS.map(([a,b,c]) => `<div class="seg" style="flex:${P(b)-P(a)};background:${c}"></div>`).join("");
   const marks = [[0.23,"0.23<br>除染の目安"],[20,"20<br>一時移転の目安"],[500,"500<br>避難の目安"]].map(([u,t]) => `<span style="left:${P(u)}%">${t}</span>`).join("");
   const ratio = v ? Math.round(20 / v / 10) * 10 : null;
-  return `<div class="gauge"><div class="bar">${segs}${v ? `<div class="pin" style="left:${P(v)}%"><b>ここ ${fmt(v)}</b><i></i></div>` : ""}</div>
+  return `<div class="gauge"><div class="bar">${segs}${v ? `<div class="pin" style="left:${P(v)}%"><b>${fmt(v)}</b><i></i></div>` : ""}</div>
     <div class="marks">${marks}</div>
-    <div class="cap">${v ? `一時移転を判断する目安（20 μSv/h）の<b>約${ratio.toLocaleString()}分の1</b>。いちばん左の青いゾーンにいます。`
-      : `左から 0.01・0.1・1・10・100・1000 μSv/h。目盛りが1つ進むごとに10倍です。全国の値はすべて左はしの青いゾーン（0.5 未満）に入っています。`}</div></div>`;
+    <div class="cap">${v ? `一時移転を判断する目安（20 μSv/h）の約${ratio.toLocaleString()}分の1です。`
+      : "目盛りは対数で、1目盛り（0.01→0.1→1…）ごとに10倍です。平常時の全国の値は、すべて左端の青の区分（0.5 μSv/h 未満）に入ります。"}</div></div>`;
 }
 function lineChart(st, i0, i1, upto){
-  const W = 340, H = 130, pl = 6, pr = 6, pt = 16, pb = 20;
+  const W = 340, H = 130, pl = 4, pr = 4, pt = 16, pb = 20;
   const arr = S.ser[st.id]; let hi = st.p95;
   for (let i = i0; i <= i1; i++) if (arr[i] != null) hi = Math.max(hi, arr[i] / 1000);
-  const ymax = Math.max(hi * 1.1, st.p50 * 2);      // 0 から目盛る：小さな上下を小さく見せる
+  const ymax = Math.max(hi * 1.1, st.p50 * 2);   // 縦軸は0から
   const X = i => pl + (i - i0) / (i1 - i0) * (W - pl - pr), Y = v => pt + (1 - v / ymax) * (H - pt - pb);
   let d = "", pen = false;
   for (let i = i0; i <= Math.min(upto, i1); i++){ const v = arr[i]; if (v == null){ pen = false; continue; } d += (pen ? "L" : "M") + X(i).toFixed(1) + "," + Y(v/1000).toFixed(1); pen = true; }
   const cur = val(st.id, Math.min(upto, i1));
   return `<svg viewBox="0 0 ${W} ${H}" role="img" aria-label="${st.pref}の1年間の推移">
-    <rect x="${pl}" y="${Y(st.p95)}" width="${W-pl-pr}" height="${Math.max(3, Y(st.p05)-Y(st.p95))}" rx="4" fill="#d9f3e8"/>
-    <text x="${pl+4}" y="${Y(st.p95)-6}" font-size="10.5" fill="#12a57a" font-weight="700">いつもの幅</text>
-    <line x1="${pl}" x2="${W-pr}" y1="${Y(0)}" y2="${Y(0)}" stroke="#dfe7ee"/>
-    <text x="${W-pr}" y="${Y(0)-4}" font-size="10" fill="#93a1ae" text-anchor="end">0</text>
-    <path d="${d}" fill="none" stroke="#2f7de1" stroke-width="2" stroke-linejoin="round"/>
-    ${cur != null ? `<circle cx="${X(Math.min(upto,i1))}" cy="${Y(cur)}" r="5" fill="#2f7de1" stroke="#fff" stroke-width="2"/>` : ""}
-    <text x="${pl}" y="${H-5}" font-size="10" fill="#93a1ae">${jp(iso(i0))}</text>
-    <text x="${W-pr}" y="${H-5}" font-size="10" fill="#93a1ae" text-anchor="end">${jp(iso(i1))}</text></svg>`;
+    <rect x="${pl}" y="${Y(st.p95)}" width="${W-pl-pr}" height="${Math.max(3, Y(st.p05)-Y(st.p95))}" fill="#e7f0fd"/>
+    <text x="${pl+3}" y="${Y(st.p95)-5}" font-size="10.5" fill="#1d63c2">平常の範囲</text>
+    <line x1="${pl}" x2="${W-pr}" y1="${Y(0)}" y2="${Y(0)}" stroke="#e5e5e5"/>
+    <text x="${W-pr}" y="${Y(0)-4}" font-size="10" fill="#a3a3a3" text-anchor="end">0</text>
+    <path d="${d}" fill="none" stroke="#2f7de1" stroke-width="1.8" stroke-linejoin="round"/>
+    ${cur != null ? `<circle cx="${X(Math.min(upto,i1))}" cy="${Y(cur)}" r="4" fill="#2f7de1" stroke="#fff" stroke-width="2"/>` : ""}
+    <text x="${pl}" y="${H-5}" font-size="10" fill="#a3a3a3">${jp(iso(i0))}</text>
+    <text x="${W-pr}" y="${H-5}" font-size="10" fill="#a3a3a3" text-anchor="end">${jp(iso(i1))}</text></svg>`;
 }
 function strip(selId){
-  const W = 340, H = 96, pl = 12, pr = 12, X = v => pl + v / 0.13 * (W - pl - pr);
+  const W = 340, H = 92, pl = 10, pr = 10, X = v => pl + v / 0.13 * (W - pl - pr);
   const pts = S.st.map(s => ({s, v: val(s.id, S.idx)})).filter(x => x.v != null).sort((a,b) => a.v - b.v);
-  let svg = `<svg viewBox="0 0 ${W} ${H}" role="img" aria-label="全国の地点の値の並び"><line x1="${pl}" x2="${W-pr}" y1="44" y2="44" stroke="#eef2f6" stroke-width="14" stroke-linecap="round"/>`;
-  pts.forEach(({s,v},k) => { if (s.id !== selId) svg += `<circle cx="${X(v)}" cy="${44 + (k % 3 - 1) * 6}" r="4.5" fill="${rampColor(v)}" stroke="#fff" stroke-width="1.2"/>`; });
+  let svg = `<svg viewBox="0 0 ${W} ${H}" role="img" aria-label="全国の地点の値の分布"><line x1="${pl}" x2="${W-pr}" y1="42" y2="42" stroke="#f0f0f0" stroke-width="12"/>`;
+  pts.forEach(({s,v},k) => { if (s.id !== selId) svg += `<circle cx="${X(v)}" cy="${42 + (k % 3 - 1) * 5}" r="4" fill="${rampColor(v)}" stroke="#fff" stroke-width="1"/>`; });
   const sp = pts.find(p => p.s.id === selId);
-  if (sp){ svg += `<circle cx="${X(sp.v)}" cy="44" r="7.5" fill="#18232f" stroke="#fff" stroke-width="2"/><text x="${Math.min(W-40, Math.max(40, X(sp.v)))}" y="18" font-size="11.5" font-weight="800" text-anchor="middle">${sp.s.pref} ${fmt(sp.v)}</text>`; }
-  [0,0.05,0.1].forEach(t => svg += `<text x="${X(t)}" y="72" font-size="10" fill="#93a1ae" text-anchor="middle">${t}</text>`);
-  svg += `<text x="${W-pr}" y="90" font-size="10" fill="#93a1ae" text-anchor="end">μSv/h（色が変わる 0.5 は、この幅の約4倍先）</text></svg>`;
-  return svg;
+  if (sp) svg += `<circle cx="${X(sp.v)}" cy="42" r="6.5" fill="#0a0a0a" stroke="#fff" stroke-width="2"/><text x="${Math.min(W-40, Math.max(40, X(sp.v)))}" y="18" font-size="11.5" font-weight="700" text-anchor="middle">${sp.s.pref} ${fmt(sp.v)}</text>`;
+  [0,0.05,0.1].forEach(t => svg += `<text x="${X(t)}" y="68" font-size="10" fill="#a3a3a3" text-anchor="middle">${t}</text>`);
+  return svg + `<text x="${W-pr}" y="86" font-size="10" fill="#a3a3a3" text-anchor="end">μSv/h（次の区分の 0.5 はこの範囲の約4倍）</text></svg>`;
 }
-
-/* ===== screens ===== */
-const CTA = {
-  look:   ["📍 あなたの近くを見てみる", "near"],
-  play:   ["▶ 次は：1年を早送りしてみる", "play"],
-  compare:["📊 次は：全国でくらべてみる", "compare"],
-  why:    ["🗾 次は：なぜこの47か所？", "why"],
-};
-function nextCTA(step, pulse = true){
-  const [label, target] = step ? CTA[step] : ["🎓 数字の見かたを読む", "learn"];
-  return `<div class="next"><button class="cta ${pulse ? "pulse" : ""}" type="button" data-next="${target}">${label} <span class="arrow">→</span></button></div>`;
+const crumb = (label = "全国に戻る") => `<button class="crumb" data-back>${ICON.back}${label}</button>`;
+function stepMenu(skip){
+  return `<ul class="menu">${STEPS.filter(([k]) => k !== skip).map(([k,t,d]) => `<li><button data-go="${k}" type="button">
+    <span class="n ${S.done[k] ? "done" : ""}">${S.done[k] ? "✓" : STEPS.findIndex(x => x[0] === k) + 1}</span>
+    <span class="t"><b>${t}</b><small>${d}</small></span>${ICON.chev}</button></li>`).join("")}</ul>`;
 }
-const back = (eyebrow, title) => `<div class="head"><button class="back" data-back aria-label="もどる">‹</button><div><div class="eyebrow">${eyebrow}</div><h2>${title}</h2></div></div>`;
+const nextOf = cur => STEPS.find(([k]) => k !== cur && !S.done[k]);
+const nextBtn = cur => { const n = nextOf(cur); return n ? `<button class="btn primary block" data-go="${n[0]}" type="button">次へ：${n[1]}</button>` : ""; };
 
+/* ---------- screens ---------- */
 const SCREENS = {
   home(){
-    const c = countOk(S.idx), hiN = c.n - c.miss - c.ok, nx = nextStep();
-    return `<div class="hero"><div class="badge-big ${hiN ? "hi" : "ok"}">${hiN ? "↑" : "✓"}</div>
-      <h2>${hiN ? `${hiN}地点が少し高め（雨など）` : "全国、いつもどおり"}<small>${jp(iso(S.idx))} ・ 全国47地点</small></h2></div>
-      ${nx === "look" || !S.seen.size ? `<button class="cta pulse" type="button" data-next="near">📍 あなたの近くを見てみる <span class="arrow">→</span></button>
-        <select id="pref" aria-label="都道府県をえらぶ"><option value="">または 都道府県をえらぶ ▾</option>${S.st.map(s => `<option value="${s.id}">${s.pref}</option>`).join("")}</select>`
-        : nextCTA(nx).replace('class="next"','class="next" style="margin-top:0"')}
-      <div class="tiles">
-        <button class="tile mint ${S.done.play ? "done" : ""}" data-go="play"><span class="ic">▶</span><b>1年を早送り</b><span>毎日どれくらい変わる？</span></button>
-        <button class="tile ${S.done.compare ? "done" : ""}" data-go="compare"><span class="ic">📊</span><b>全国でくらべる</b><span>高い県・低い県のわけ</span></button>
-        <button class="tile ${S.done.why ? "done" : ""}" data-go="why"><span class="ic">🗾</span><b>なぜこの47か所？</b><span>地点の決まり方</span></button>
-        <button class="tile amber" data-go="learn"><span class="ic">?</span><b>数字の見かた</b><span>μSv/h ってなに？</span></button>
+    const c = countOk(S.idx), hiN = c.n - c.miss - c.ok;
+    return `<div class="sec">
+        <div class="status ${hiN ? "hi" : ""}">${hiN ? ICON.up : ICON.check}<div>
+          <b>${hiN ? `${hiN}地点で平常の範囲より高め` : `${c.n - c.miss}地点すべて平常の範囲内`}</b>
+          <span>${jp(iso(S.idx))} 9〜10時の測定値${hiN ? "（多くは降雨による一時的な上昇）" : ""}</span></div></div>
       </div>
-      ${S.seen.size ? `<p class="note" style="margin-top:12px;text-align:center">見た県 <b>${S.seen.size}</b> / 47 ・ 地図の丸をタップすると、ほかの県も見られます</p>` : ""}`;
+      <div class="sec">
+        <h3>地点を選ぶ</h3>
+        <button class="btn primary block" id="b-near" type="button">${ICON.loc}現在地から近い地点を表示</button>
+        <select id="pref" aria-label="都道府県を選ぶ"><option value="">都道府県から選ぶ</option>${S.st.map(s => `<option value="${s.id}">${s.pref}</option>`).join("")}</select>
+        <p class="note">地図上の丸をタップしても表示できます。</p>
+      </div>
+      <div class="sec"><h3>データの見かた</h3>${stepMenu()}</div>
+      <div class="sec foot">${footText()}</div>`;
   },
   station({id}){
     const st = S.by[id], v = val(id, S.idx), s = status(st, v), r = rankOf(id, S.idx);
     const days = v ? Math.round(XRAY_USV / v / 24) : null;
-    return `${back(`${st.city}・${st.name}`, st.pref)}
-      <div class="big"><span class="v num" id="bigv">${fmt(v)}</span><span class="u">μSv/h</span></div>
-      <span class="chip ${s.k}">${s.i} ${s.t}</span>
-      ${gauge(v)}
-      <div class="facts">
-        ${v ? `<div class="fact"><div class="ic">🩻</div><div><div class="t">胸のレントゲン1回分（約60 μSv）になるには</div><div class="b">ここに約 <span class="num">${days}</span> 日いつづける</div></div></div>` : ""}
-        <div class="fact"><div class="ic">〰</div><div><div class="t">この地点の「いつもの幅」（過去3年）</div><div class="b num">${fmt(st.p05)} 〜 ${fmt(st.p95)}</div></div></div>
-        ${v ? `<div class="fact"><div class="ic">🏔</div><div><div class="t">全国の中で</div><div class="b">高いほうから <span class="num">${r.rank}</span> 番目 <small>/ ${r.n}地点</small></div></div></div>` : ""}
+    return `<div class="sec">${crumb()}
+        <div class="sub">${st.city}・${st.name}</div><h2>${st.pref}</h2>
+        <div class="value"><span class="v num" id="bigv">${fmt(v)}</span><span class="u">μSv/h</span></div>
+        <span class="tag ${s.k}">${s.k === "hi" ? ICON.up : s.k === "ok" ? ICON.check : ""}${s.t}</span>
+        <p class="sub" style="margin-top:6px">${jp(iso(S.idx))} 9〜10時</p>
+        ${gauge(v)}
       </div>
-      <div class="box"><h3><button class="play" id="b-play1" aria-label="この1年を早送り">▶</button>この1年を早送りで見る</h3>
+      <div class="sec"><table class="kv">
+        <tr><th>平常の範囲</th><td class="num">${fmt(st.p05)} 〜 ${fmt(st.p95)} μSv/h<small>過去3年の値の90%が入る範囲</small></td></tr>
+        ${v ? `<tr><th>胸部X線撮影1回分<br>（約0.06 mSv）に達するまで</th><td class="num">約 ${days} 日<small>この値の場所に居続けた場合</small></td></tr>
+        <tr><th>全国での順位</th><td class="num">高い方から ${r.rank} 番目 / ${r.n}地点</td></tr>` : ""}
+        <tr><th>測定器の高さ</th><td class="num">地上 ${st.height_m} m${st.height_m >= 5 ? "<small>屋上などに設置。地面から遠いため低めに出ます</small>" : ""}</td></tr>
+      </table></div>
+      <div class="sec"><div class="row"><h3 style="margin:0">過去1年間の推移</h3>
+        <button class="btn sm" id="b-play1" type="button">${ICON.play}再生</button></div>
         <div class="chart" id="chart">${lineChart(st, Math.max(0, S.last - 364), S.last, S.last)}</div>
-        <p class="note" id="chart-note">緑の帯が「いつもの幅」。0 から目盛っているので、毎日の上下の小ささがそのまま見えます。</p></div>
-      ${nextCTA(nextStep("look"))}`;
+        <p class="note" id="chart-note">縦軸は0からです。青い帯が平常の範囲を示します。</p></div>
+      <div class="sec">${nextBtn("station") || `<button class="btn block" data-back type="button">全国の表示に戻る</button>`}</div>`;
   },
   play(){
-    return `${back("たんけん", "1年を早送り")}
-      <p class="lead">47地点の365日分を、地図の上で早送りします。丸が<b style="color:#12a57a">緑</b>ならその日は「いつもどおり」、<b style="color:#e08a00">オレンジ</b>は雨などで少し高めの日です。</p>
-      <div class="box" style="text-align:center"><div style="font-size:34px;font-weight:900;color:#12a57a" class="num" id="pl-ok">—</div><div class="note">「いつもどおり」だった割合</div></div>
-      <div class="next" id="pl-btn"><button class="cta pulse" id="b-playall" type="button">▶ スタート</button></div>`;
+    return `<div class="sec">${crumb()}<h2>1年間の変化を再生</h2>
+        <p class="text" style="margin-top:8px">過去1年（365日）の各地点の値を地図上で順に表示します。平常の範囲を上回った地点は、濃い縁取りと「↑」で示します。</p></div>
+      <div class="sec" style="text-align:center"><div class="big-num num" id="pl-ok">—</div><p class="note" style="margin-top:2px">平常の範囲内だった割合（地点×日）</p>
+        <div style="margin-top:12px" id="pl-btn"><button class="btn primary block" id="b-playall" type="button">${ICON.play}再生する</button></div></div>
+      <div class="sec" id="pl-next" style="display:none"></div>`;
   },
   compare(){
     const sel = S.sel || S.st.reduce((a,b) => (val(b.id,S.idx) ?? 0) > (val(a.id,S.idx) ?? 0) ? b : a).id;
-    return `${back("たんけん", "全国でくらべる")}
-      <p class="lead">地図の丸が<b>濃い青ほど高い</b>地点です。でも、どこも 0.02〜0.11 μSv/h という小さな範囲に入っています。</p>
-      <div class="box strip">${strip(sel)}</div>
-      <div class="facts">
-        <div class="fact"><div class="ic">🪨</div><div><div class="t">高めになる理由</div><div class="b">地面の石のちがい <small>花こう岩の多い地域</small></div></div></div>
-        <div class="fact"><div class="ic">🏢</div><div><div class="t">低めになる理由</div><div class="b">測る高さ <small>屋上は地面から遠い</small></div></div></div>
-      </div>
-      ${nextCTA(nextStep("compare"))}`;
-  },
-  why(){
-    return `${back("たんけん", "なぜこの47か所？")}
-      <div class="box" style="text-align:center"><div style="font-size:42px;font-weight:900;color:#2f7de1" class="num"><span id="why-count">0</span><span style="font-size:18px;color:#93a1ae"> / 47</span></div>
-      <div style="font-weight:800">1つの都道府県に、1つずつ</div></div>
-      <p class="lead">国が「日本のふだんの放射線の量」を知るために、<b>各都道府県に1か所ずつ</b>置いています。多くは県の研究所や保健センターの敷地にあり、専門の職員が見守っています。だから県庁のある街の近くに集まっています。</p>
-      <p class="note">原子力発電所のまわりには、これとは別に見張り用の測定器がたくさんあります（この地図には入っていません）。</p>
-      ${nextCTA(nextStep("why"))}`;
+    return `<div class="sec">${crumb()}<h2>全国の地点と比較</h2>
+        <p class="text" style="margin-top:8px">地図の色が濃いほど値が高い地点です。全地点が 0.02〜0.11 μSv/h の範囲にあり、いずれも最も低い区分（0.5 μSv/h 未満）です。</p>
+        <div class="strip" style="margin-top:10px">${strip(sel)}</div></div>
+      <div class="sec"><h3>地点によって値が違う主な理由</h3><table class="kv">
+        <tr><th>地質</th><td>花こう岩の多い地域は高め<small>岩石に含まれる天然の放射性物質の量の違い</small></td></tr>
+        <tr><th>測定器の高さ</th><td>屋上など高い所は低め<small>地面からの放射線が届きにくいため</small></td></tr></table></div>
+      <div class="sec">${nextBtn("compare") || `<button class="btn block" data-back type="button">全国の表示に戻る</button>`}</div>`;
   },
   learn(){
     const qa = [
-      ["μSv/h（マイクロシーベルト毎時）って？", "1時間に受ける放射線の量です。ここに出ている値は、土や岩、空気、宇宙から来る自然の放射線がほとんど。日本では自然の放射線だけで1年に約2 mSv（2,000 μSv）を受けています。"],
-      ["色の段階は何を基準にしているの？", "原子力規制委員会のシステムと同じ4段階（0.5 / 20 / 500 μSv/h）です。原子力災害のときに、一時移転（20）や避難（500）を判断する目安をもとにしています。全国の平常時の値は、すべていちばん下の青い段階です。"],
-      ["0.23 μSv/h は何の数字？", "福島第一原発の事故のあと、除染をする地域を決めるのに使われた目安です。1年間の追加の被ばくが1 mSvになるように、1日8時間外にいるなどの仮定をおいて計算されています。"],
-      ["値が上がる日があるのはなぜ？", "ほとんどは雨や雪です。空気中にただよう自然の放射性物質が雨で地面に落ち、少しのあいだ値が上がります。雪が積もると逆に下がります。どちらも自然なことで、心配はいりません。"],
-      ["「データなし」の日は？", "測定器の点検や、データの公表待ちでその日の値がない状態です。異常のサインではありません。"],
-      ["データはいつのもの？", "原子力規制委員会が公表している毎日9〜10時の確定値で、公表まで数か月かかります。いまの値は「放射線モニタリング情報共有・公表システム」で見られます。"],
+      ["μSv/h（マイクロシーベルト毎時）とは", "1時間あたりに受ける放射線の量です。表示している値は、大地・空気・宇宙から来る自然放射線によるものがほとんどです。日本では自然放射線により年間約2.1 mSv（2,100 μSv）を受けています。"],
+      ["色の区分の基準", "原子力規制委員会の放射線モニタリング情報共有・公表システムと同じ4区分（0.5／20／500 μSv/h）です。原子力災害対策指針の防護措置の初期設定値を参考にしたもので、20 μSv/h は一時移転、500 μSv/h は避難を判断する目安にあたります。"],
+      ["0.23 μSv/h とは", "東京電力福島第一原子力発電所事故の後、除染を行う地域の目安として用いられた値です。追加被ばく線量が年間1 mSvとなるよう、1日のうち屋外8時間・屋内16時間などの条件を仮定して算出されています。"],
+      ["値が上がる日があるのはなぜか", "主な原因は降雨・降雪です。大気中の天然の放射性物質（ラドンの子孫核種）が雨や雪とともに地表に落ち、一時的に値が上がります。積雪時は地面からの放射線が遮られて値が下がります。"],
+      ["欠測とは", "機器の点検・保守やデータ公表の都合で、その日の値がない状態です。異常を示すものではありません。"],
+      ["データの時点", "原子力規制委員会が公表する毎日9〜10時の確定値で、公表まで数か月かかります。最新の値（10分ごと）は放射線モニタリング情報共有・公表システムで確認できます。"],
     ];
-    return `${back("ガイド", "数字の見かた")}
-      ${gauge(null)}
-      <div class="faq" style="margin-top:8px">${qa.map(([q,a],k) => `<details ${k === 0 ? "open" : ""}><summary>${q}</summary><p>${a}</p></details>`).join("")}</div>
-      <a class="ghost" href="https://www.ramis.nra.go.jp/" target="_blank" rel="noopener">いまの値を見る（原子力規制委員会）↗</a>
-      <div class="foot">出典：${S.meta.source}（<a href="${S.meta.source_url}" target="_blank" rel="noopener">${S.meta.source_url}</a>）を加工して作成。データ期間 ${jp(S.meta.data_start)}〜${jp(S.meta.data_end)}。地図：地理院タイル。<br>本サイトは原子力規制委員会の公式サイトではありません。</div>`;
+    S.done.learn = true;
+    return `<div class="sec">${crumb()}<h2>数値の見かた</h2>${gauge(null)}</div>
+      <div class="sec faq" style="padding-top:4px">${qa.map(([q,a],k) => `<details ${k < 2 ? "open" : ""}><summary>${q}</summary><p>${a}</p></details>`).join("")}</div>
+      <div class="sec"><a class="btn block" href="https://www.ramis.nra.go.jp/" target="_blank" rel="noopener">最新の値を見る（原子力規制委員会）</a>
+        ${nextOf("learn") ? `<div style="margin-top:8px">${nextBtn("learn")}</div>` : ""}</div>
+      <div class="sec foot">${footText()}</div>`;
   },
 };
+function footText(){
+  const m = S.meta;
+  return `出典：${m.source}（<a href="${m.source_url}" target="_blank" rel="noopener">${m.source_url}</a>）を加工して作成。データ期間：${jp(m.data_start)}〜${jp(m.data_end)}。地図：地理院タイル。<br>本サイトは原子力規制委員会の公式サイトではありません。`;
+}
 const WIRES = {
-  home(){ const p = $("#pref"); if (p) p.onchange = e => e.target.value && openStation(e.target.value); fitJapan(); },
+  home(){ $("#b-near").onclick = locate; $("#pref").onchange = e => e.target.value && openStation(e.target.value); fitJapan(); },
   station({id}){ flyTo(S.by[id]); $("#b-play1").onclick = () => playStation(S.by[id]); },
   play(){ fitJapan(); $("#b-playall").onclick = playAll; },
-  compare(){ fitJapan(); markDone("compare"); },
-  why(){ fitJapan(); setTimeout(popAll, 350); markDone("why"); },
+  compare(){ fitJapan(); S.done.compare = true; },
   learn(){},
 };
 function go(view, opt = {}){
   stopPlay();
   S.view = view; if (view === "home") S.sel = null;
-  const c = $("#card"); c.innerHTML = `<div class="screen">${SCREENS[view](opt)}</div>`; c.scrollTop = 0;
+  const p = $("#panel"); p.innerHTML = SCREENS[view](opt); p.scrollTop = 0;
   drawMarkers(); WIRES[view](opt);
 }
 document.addEventListener("click", e => {
   const g = e.target.closest("[data-go]"); if (g){ go(g.dataset.go); return; }
-  const n = e.target.closest("[data-next]"); if (n){ n.dataset.next === "near" ? locate() : go(n.dataset.next); return; }
   if (e.target.closest("[data-back]")) go("home");
 });
-function openStation(id){
-  S.sel = id; S.seen.add(id); store.set("rv-seen", [...S.seen]);
-  go("station", {id}); markDone("look");
-}
+function openStation(id){ S.sel = id; go("station", {id}); }
 function locate(){
-  if (!navigator.geolocation){ pickInstead(); return; }
-  toast("現在地をさがしています…", 6000);
+  const fail = () => { if (S.view !== "home") go("home"); const q = $("#pref"); q.focus(); q.insertAdjacentHTML("afterend", `<p class="note" style="color:#bf000f">現在地を取得できませんでした。都道府県から選んでください。</p>`); };
+  if (!navigator.geolocation) return fail();
   navigator.geolocation.getCurrentPosition(p => {
     const {latitude:la, longitude:lo} = p.coords;
     const near = S.st.reduce((b,s) => { const d = (s.lat-la)**2 + ((s.lon-lo)*Math.cos(la*Math.PI/180))**2; return d < b.d ? {s,d} : b; }, {d:1e9}).s;
-    openStation(near.id); toast(`いちばん近い地点は「${near.pref}」です`);
-  }, pickInstead, {timeout:8000, maximumAge:6e5});
-}
-function pickInstead(){
-  toast("現在地が使えませんでした。都道府県をえらんでください");
-  if (S.view !== "home") go("home");
-  const p = $("#pref"); if (p){ p.focus(); p.showPicker?.(); }
+    openStation(near.id);
+  }, fail, {timeout:8000, maximumAge:6e5});
 }
 
-/* ===== play ===== */
+/* ---------- playback ---------- */
 let timer = null;
-function stopPlay(){ if (timer){ clearInterval(timer); timer = null; } S.playing = false; if (S.idx !== S.last){ S.idx = S.last; } $("#timebar").classList.remove("on"); }
+function stopPlay(){ if (timer){ clearInterval(timer); timer = null; } S.playing = false; S.idx = S.last; $("#timebar").classList.remove("on"); }
 function playStation(st){
-  if (S.playing){ stopPlay(); go("station", {id:st.id}); return; }
-  S.playing = true; $("#b-play1").textContent = "■";
+  if (S.playing){ go("station", {id:st.id}); return; }
+  S.playing = true; $("#b-play1").innerHTML = ICON.stop + "停止";
   const i0 = Math.max(0, S.last - 364); let i = i0, lo = 9, hi = 0;
   timer = setInterval(() => {
     const v = val(st.id, i); if (v != null){ lo = Math.min(lo, v); hi = Math.max(hi, v); $("#bigv").textContent = fmt(v); }
     $("#chart").innerHTML = lineChart(st, i0, S.last, i);
     i += 3;
     if (i > S.last){
-      clearInterval(timer); timer = null; S.playing = false;
-      $("#b-play1").textContent = "↻"; $("#bigv").textContent = fmt(val(st.id, S.last));
+      clearInterval(timer); timer = null; S.playing = false; S.done.play = true;
+      $("#b-play1").innerHTML = ICON.play + "もう一度"; $("#bigv").textContent = fmt(val(st.id, S.last));
       $("#chart").innerHTML = lineChart(st, i0, S.last, S.last);
-      $("#chart-note").innerHTML = `1年間の値は <b>${fmt(lo)} 〜 ${fmt(hi)} μSv/h</b>。ぜんぶ青いゾーンの中の、ほんの小さな上下でした。`;
-      markDone("play");
+      $("#chart-note").innerHTML = `過去1年間の値は ${fmt(lo)}〜${fmt(hi)} μSv/h の範囲でした。`;
     }
   }, 16);
 }
 function playAll(){
-  if (S.playing){ stopPlay(); drawMarkers(); $("#b-playall").textContent = "▶ もう一度"; return; }
-  S.playing = true; $("#b-playall").textContent = "■ ストップ"; $("#b-playall").classList.remove("pulse");
+  if (S.playing){ stopPlay(); drawMarkers(); $("#b-playall").innerHTML = ICON.play + "再生する"; return; }
+  S.playing = true; $("#b-playall").innerHTML = ICON.stop + "停止";
   $("#timebar").classList.add("on");
   const i0 = Math.max(0, S.last - 364); let i = i0, okSum = 0, nSum = 0;
   timer = setInterval(() => {
     S.idx = i; const c = countOk(i); okSum += c.ok; nSum += c.n - c.miss;
-    $("#tb-date").textContent = jp(iso(i)); $("#tb-ok").textContent = c.miss === c.n ? "データなし" : `いつもどおり ${c.ok}/${c.n - c.miss}`;
+    $("#tb-date").textContent = jp(iso(i)); $("#tb-ok").textContent = c.miss === c.n ? "欠測" : `平常の範囲内 ${c.ok}/${c.n - c.miss}地点`;
     $("#pl-ok").textContent = nSum ? (okSum / nSum * 100).toFixed(1) + "%" : "—";
     drawMarkers(); i += 2;
     if (i > S.last){
-      clearInterval(timer); timer = null; S.playing = false; S.idx = S.last; drawMarkers();
-      setTimeout(() => $("#timebar").classList.remove("on"), 1800);
-      $("#pl-btn").outerHTML = nextCTA(nextStep("play"));
-      toast(`1年のうち ${(okSum / nSum * 100).toFixed(1)}% が「いつもどおり」。のこりも雨などによる少しの上昇です`, 4200);
-      markDone("play");
+      clearInterval(timer); timer = null; S.playing = false; S.idx = S.last; S.done.play = true; drawMarkers();
+      setTimeout(() => $("#timebar").classList.remove("on"), 1500);
+      $("#b-playall").innerHTML = ICON.play + "もう一度再生";
+      const nx = $("#pl-next"); nx.style.display = ""; nx.innerHTML = `<p class="text" style="margin-bottom:10px">平常の範囲を上回った日も、多くは降雨による一時的な上昇で、最も低い区分（0.5 μSv/h 未満）の中の変化です。</p>${nextBtn("play")}`;
     }
   }, 55);
 }
 
-/* ===== boot ===== */
+/* ---------- boot ---------- */
 (async () => {
   const [st, ser, meta] = await Promise.all(["stations","series","meta"].map(n => fetch(`data/${n}.json`).then(r => r.json())));
   S.st = st; st.forEach(s => S.by[s.id] = s); S.ser = ser.values; S.meta = meta;
   S.start = Date.parse(ser.start + "T00:00:00Z"); S.last = S.ser[st[0].id].length - 1; S.idx = S.last;
-  $("#date-sub").textContent = jp(iso(S.last)) + "のデータ";
-  map.fitBounds(JAPAN); renderProgress(); buildMarkers();
-  $("#locate").onclick = locate;
-  $("#progress").onclick = () => { const n = nextStep(); go(!n ? "learn" : n === "look" ? "home" : n); };
+  $("#hdr-meta").textContent = `環境放射能水準調査（モニタリングポスト）${jp(iso(S.last))}`;
+  map.fitBounds(JAPAN); buildMarkers();
+  $("#b-locate").onclick = locate; $("#b-help").onclick = () => go("learn");
   go("home");
-  if (!store.get("rv-visited", false)){ store.set("rv-visited", true); setTimeout(() => toast("ようこそ！まずは近くの地点を見てみましょう"), 900); }
-})().catch(e => { $("#card").innerHTML = `<div class="screen">データを読み込めませんでした。</div>`; console.error(e); });
+})().catch(e => { $("#panel").innerHTML = `<div class="sec">データを読み込めませんでした。</div>`; console.error(e); });
 </script>
 </body>
 </html>
