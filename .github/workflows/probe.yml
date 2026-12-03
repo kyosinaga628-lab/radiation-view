@@ -1,0 +1,30 @@
+name: probe data sources
+
+on:
+  workflow_dispatch:
+  push:
+    paths:
+      - "scripts/probe.py"
+      - ".github/workflows/probe.yml"
+
+permissions:
+  contents: write
+
+jobs:
+  probe:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: Run probe
+        run: python scripts/probe.py | tee -a "$GITHUB_STEP_SUMMARY"
+      - name: Commit probe results
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "41898299+github-actions[bot]@users.noreply.github.com"
+          git add probe
+          git commit -m "probe: update results [skip ci]" || echo "no changes"
+          git push
