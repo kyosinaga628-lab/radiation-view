@@ -57,6 +57,7 @@ header .sp{flex:1}
   .grip + #panel-body .sec:first-child{padding-top:4px}
   header .btn{height:44px;min-width:44px}
   .btn.sm{height:40px}
+  .tog button{height:40px}
   .leaflet-control-zoom{display:none}
   header .meta{display:none}
   .hide-sm{display:none}
@@ -124,6 +125,19 @@ table.kv td small{display:block;font-weight:400;color:var(--muted);font-size:11.
 .gauge .marks span:last-child{transform:translateX(-85%)}
 .gauge .cap{font-size:12.5px;color:#404040;margin-top:6px;line-height:1.65}
 .chart svg,.strip svg{display:block;width:100%;height:auto}
+.chart{touch-action:pan-y;user-select:none;-webkit-user-select:none;cursor:crosshair}
+.tog{display:inline-flex;border:1px solid var(--border2);border-radius:6px;overflow:hidden}
+.tog button{height:36px;padding:0 12px;border:0;background:#fff;font-size:13px;color:var(--muted)}
+.tog button + button{border-left:1px solid var(--border2)}
+.tog button[aria-pressed="true"]{background:var(--green);color:#fff;font-weight:600}
+.readout{display:flex;justify-content:space-between;align-items:baseline;gap:8px;padding:6px 10px;margin:4px 0 2px;background:var(--soft2);border:1px solid var(--border);border-radius:6px;font-size:12.5px;color:var(--muted)}
+.readout b{font-size:15px;color:var(--fg)}
+table.fy{width:100%;border-collapse:collapse;font-size:13px}
+table.fy th{font-weight:500;color:var(--muted);text-align:right;padding:6px 0;border-bottom:1px solid var(--border2)}
+table.fy td{text-align:right;padding:7px 0;border-bottom:1px solid var(--border)}
+table.fy th:first-child,table.fy td:first-child{text-align:left}
+table.fy td small{color:var(--muted);font-size:11px}
+table.fy td.miss{color:var(--muted);font-size:12px}
 .row{display:flex;align-items:center;justify-content:space-between;gap:8px;margin-bottom:6px}
 .note{font-size:12px;color:var(--muted);line-height:1.65;margin-top:6px}
 .big-num{font-size:30px;font-weight:700;color:var(--green)}
@@ -264,24 +278,69 @@ function gauge(v){
     <div class="cap">${v ? `一時移転を判断する目安（20 μSv/h）の約${ratio.toLocaleString()}分の1です。`
       : "目盛りは対数で、1目盛り（0.01→0.1→1…）ごとに10倍です。平常時の全国の値は、すべて左端の青の区分（0.5 μSv/h 未満）に入ります。"}</div></div>`;
 }
+let CH = null;   // 直近に描いたグラフの座標系（タップで値を読むため）
+const chartRange = () => S.range === "all" ? [0, S.last] : [Math.max(0, S.last - 364), S.last];
 function lineChart(st, i0, i1, upto){
-  const W = 340, H = 130, pl = 4, pr = 4, pt = 16, pb = 20;
+  const W = 340, H = 168, pl = 38, pr = 8, pt = 12, pb = 22;
   const arr = S.ser[st.id]; let hi = st.p95;
   for (let i = i0; i <= i1; i++) if (arr[i] != null) hi = Math.max(hi, arr[i] / 1000);
-  const ymax = Math.max(hi * 1.1, st.p50 * 2);   // 縦軸は0から
+  const step = [0.005,0.01,0.02,0.05,0.1,0.2,0.5,1].find(s => hi * 1.1 / s <= 4) || 1;
+  const ymax = Math.ceil(hi * 1.1 / step) * step;   // 縦軸は0から、目盛りの切りのよい値まで
   const X = i => pl + (i - i0) / (i1 - i0) * (W - pl - pr), Y = v => pt + (1 - v / ymax) * (H - pt - pb);
+  CH = {st, i0, i1, X, Y, W, pl, pr};
+  let g = "";
+  for (let k = 0; k * step <= ymax + 1e-9; k++){
+    const t = k * step, y = Y(t).toFixed(1);
+    g += `<line x1="${pl}" x2="${W-pr}" y1="${y}" y2="${y}" stroke="${k ? "#f0f0f0" : "#d4d4d4"}"/>
+      <text x="${pl-5}" y="${+y+3.5}" font-size="10" fill="#737373" text-anchor="end">${+t.toFixed(3)}</text>`;
+  }
+  const long = i1 - i0 > 400;
+  for (let i = i0; i <= i1; i++){
+    const d = new Date(S.start + i * DAY), m = d.getUTCMonth(), y = d.getUTCFullYear();
+    if (d.getUTCDate() !== 1 || (long ? m !== 0 : m % 3)) continue;
+    const x = X(i).toFixed(1);
+    g += `<line x1="${x}" x2="${x}" y1="${Y(0)}" y2="${Y(0)+4}" stroke="#a3a3a3"/>
+      <text x="${x}" y="${H-6}" font-size="10" fill="#737373" text-anchor="middle">${long ? y : m ? `${m+1}月` : `${y}年1月`}</text>`;
+  }
+  const mv = st.moved_from && Math.round((Date.parse(st.moved_from.until + "T00:00:00Z") - S.start) / DAY) + 1;
+  if (mv > i0 && mv < i1) g += `<line x1="${X(mv)}" x2="${X(mv)}" y1="${pt}" y2="${Y(0)}" stroke="#a3a3a3" stroke-dasharray="3 3"/>
+    <text x="${X(mv)+4}" y="${pt+10}" font-size="10" fill="#737373">移設</text>`;
+  for (let i = i0, s = -1; i <= i1 + 1; i++){   // 2週間以上続く欠測は灰色で示す
+    if (i <= i1 && arr[i] == null){ if (s < 0) s = i; continue; }
+    if (s >= 0 && i - s >= 14){ const x0 = X(s), w = X(i - 1) - x0;
+      g = `<rect x="${x0}" y="${pt}" width="${Math.max(2, w)}" height="${Y(0)-pt}" fill="#f5f5f5"/>` + g
+        + (w > 40 ? `<text x="${x0 + w/2}" y="${Y(0)-8}" font-size="10" fill="#a3a3a3" text-anchor="middle">データなし</text>` : ""); }
+    s = -1;
+  }
   let d = "", pen = false;
   for (let i = i0; i <= Math.min(upto, i1); i++){ const v = arr[i]; if (v == null){ pen = false; continue; } d += (pen ? "L" : "M") + X(i).toFixed(1) + "," + Y(v/1000).toFixed(1); pen = true; }
   const cur = val(st.id, Math.min(upto, i1));
-  return `<svg viewBox="0 0 ${W} ${H}" role="img" aria-label="${st.pref}の1年間の推移">
+  return `<svg viewBox="0 0 ${W} ${H}" role="img" aria-label="${st.pref}の${long ? "全期間" : "1年間"}の推移">
     <rect x="${pl}" y="${Y(st.p95)}" width="${W-pl-pr}" height="${Math.max(3, Y(st.p05)-Y(st.p95))}" fill="#e7f0fd"/>
-    <text x="${pl+3}" y="${Y(st.p95)-5}" font-size="10.5" fill="#1d63c2">平常の範囲</text>
-    <line x1="${pl}" x2="${W-pr}" y1="${Y(0)}" y2="${Y(0)}" stroke="#e5e5e5"/>
-    <text x="${W-pr}" y="${Y(0)-4}" font-size="10" fill="#a3a3a3" text-anchor="end">0</text>
-    <path d="${d}" fill="none" stroke="#2f7de1" stroke-width="1.8" stroke-linejoin="round"/>
+    ${g}
+    <text x="${pl+4}" y="${Y(st.p05)+12}" font-size="10.5" fill="#1d63c2" stroke="#fff" stroke-width="3" paint-order="stroke">平常の範囲（青い帯）</text>
+    <path d="${d}" fill="none" stroke="#2f7de1" stroke-width="${long ? 1.2 : 1.8}" stroke-linejoin="round"/>
     ${cur != null ? `<circle cx="${X(Math.min(upto,i1))}" cy="${Y(cur)}" r="4" fill="#2f7de1" stroke="#fff" stroke-width="2"/>` : ""}
-    <text x="${pl}" y="${H-5}" font-size="10" fill="#a3a3a3">${jp(iso(i0))}</text>
-    <text x="${W-pr}" y="${H-5}" font-size="10" fill="#a3a3a3" text-anchor="end">${jp(iso(i1))}</text></svg>`;
+    <g id="cx" style="display:none"><line y1="${pt}" y2="${Y(0)}" stroke="#0a0a0a" stroke-width="1"/><circle r="4.5" fill="#0a0a0a" stroke="#fff" stroke-width="2"/></g></svg>`;
+}
+/* グラフに触れた位置の日付と値を表示する */
+function readout(i){
+  const {st, i1} = CH, v = val(st.id, i), cx = $("#cx");
+  $("#readout").innerHTML = `<span>${jp(iso(i))}${i === i1 && !S.touching ? "（最新）" : ""}</span><b class="num">${v == null ? "欠測" : fmt(v) + " μSv/h"}</b>`;
+  if (!cx) return;
+  if (!S.touching){ cx.style.display = "none"; return; }
+  const x = CH.X(i).toFixed(1); cx.style.display = "";
+  cx.querySelector("line").setAttribute("x1", x); cx.querySelector("line").setAttribute("x2", x);
+  const c = cx.querySelector("circle"); c.setAttribute("cx", x); c.style.display = v == null ? "none" : ""; if (v != null) c.setAttribute("cy", CH.Y(v));
+}
+function wireChart(){
+  const el = $("#chart");
+  const at = e => { const svg = el.querySelector("svg"), r = svg.getBoundingClientRect(), x = (e.clientX - r.left) / r.width * CH.W;
+    return Math.max(CH.i0, Math.min(CH.i1, Math.round(CH.i0 + (x - CH.pl) / (CH.W - CH.pl - CH.pr) * (CH.i1 - CH.i0)))); };
+  const move = e => { if (S.playing || !CH) return; S.touching = true; readout(at(e)); };
+  const end = () => { if (S.playing || !CH) return; S.touching = false; readout(CH.i1); };
+  el.addEventListener("pointerdown", move); el.addEventListener("pointermove", e => { if (e.pointerType === "mouse" || e.buttons) move(e); });
+  el.addEventListener("pointerleave", end); el.addEventListener("pointercancel", end); el.addEventListener("pointerup", e => { if (e.pointerType !== "mouse") end(); });
 }
 function strip(selId){
   const W = 340, H = 92, pl = 10, pr = 10, X = v => pl + v / 0.13 * (W - pl - pr);
@@ -299,12 +358,35 @@ function stepMenu(skip){
     <span class="n ${S.done[k] ? "done" : ""}">${S.done[k] ? "✓" : STEPS.findIndex(x => x[0] === k) + 1}</span>
     <span class="t"><b>${t}</b><small>${d}</small></span>${ICON.chev}</button></li>`).join("")}</ul>`;
 }
-function fyMedians(id){
+/* 年度ごとの集計 [年度, 中央値, 最低, 最高, 日数, 最終日のindex]。移設した地点は移設後の値だけを使う */
+function fyStats(id){
   const out = {}, arr = S.ser[id], moved = S.by[id].moved_from;
   const from = moved ? Date.parse(moved.until + "T00:00:00Z") + DAY : 0;
   arr.forEach((v,i) => { if (v == null) return; const t = S.start + i * DAY; if (t < from) return;
-    const d = new Date(t), fy = d.getUTCMonth() >= 3 ? d.getUTCFullYear() : d.getUTCFullYear() - 1; (out[fy] ||= []).push(v); });
-  return Object.entries(out).filter(([,a]) => a.length >= 60).map(([fy,a]) => { a.sort((x,y) => x - y); return [+fy, a[a.length >> 1] / 1000]; });
+    const d = new Date(t), fy = d.getUTCMonth() >= 3 ? d.getUTCFullYear() : d.getUTCFullYear() - 1; (out[fy] ||= {a:[], last:i}).a.push(v); out[fy].last = i; });
+  return Object.entries(out).map(([fy,{a,last}]) => { a.sort((x,y) => x - y);
+    return [+fy, a[a.length >> 1] / 1000, a[0] / 1000, a[a.length - 1] / 1000, a.length, last]; });
+}
+const fyMedians = id => fyStats(id).filter(r => r[4] >= 60).map(([fy, med]) => [fy, med]);
+function fyTable(st){
+  const got = Object.fromEntries(fyStats(st.id).map(r => [r[0], r])), fys = Object.keys(got).map(Number);
+  const lastFy = (d => d.getUTCMonth() >= 3 ? d.getUTCFullYear() : d.getUTCFullYear() - 1)(new Date(S.start + S.last * DAY));
+  const endM = new Date(S.start + S.last * DAY).getUTCMonth() + 1, rows = [];
+  for (let fy = Math.min(...fys); fy <= lastFy; fy++) rows.push(got[fy] || [fy, null, null, null, 0]);
+  return `<table class="fy num"><thead><tr><th>年度</th><th>中央値</th><th>最低〜最高</th></tr></thead><tbody>${rows.map(([fy,med,lo,hi,n]) =>
+    `<tr><td>${fy}年度${fy === lastFy && endM !== 3 ? `<small>（${endM}月まで）</small>` : n >= 60 && n < 300 ? `<small>（${n}日分）</small>` : ""}</td>${n >= 60
+      ? `<td><b>${fmt(med)}</b></td><td>${fmt(lo)}〜${fmt(hi)}</td>` : `<td colspan="2" class="miss">欠測が多く集計なし（${n}日分）</td>`}</tr>`).join("")}</tbody></table>
+    <p class="note">単位は μSv/h。毎日9〜10時の値から年度ごとに集計しています（4月〜翌3月）。${st.moved_from ? "移設前の値は含めていません。" : ""}</p>`;
+}
+function chartBlock(st){
+  const [i0, i1] = chartRange(), all = S.range === "all";
+  return `<div class="row"><div class="tog" role="group" aria-label="表示する期間">
+      <button type="button" data-range="1y" aria-pressed="${!all}">1年</button><button type="button" data-range="all" aria-pressed="${all}">全期間（${new Date(S.start).getUTCFullYear()}年〜）</button></div>
+      ${all ? "" : `<button class="btn sm" id="b-play1" type="button">${ICON.play}再生</button>`}</div>
+    <div class="readout" id="readout"></div>
+    <div class="chart" id="chart">${lineChart(st, i0, i1, i1)}</div>
+    <p class="note" id="chart-note">グラフに触れると、その日の値を表示します。縦軸は0からです。灰色の期間はデータが公表されていません（異常ではありません）。</p>
+    ${all ? `<h3 style="margin-top:14px">年度ごとの値</h3>${fyTable(st)}` : ""}`;
 }
 const nextOf = cur => STEPS.find(([k]) => k !== cur && !S.done[k]);
 const nextBtn = cur => { const n = nextOf(cur); return n ? `<button class="btn primary block" data-go="${n[0]}" type="button">次へ：${n[1]}</button>` : ""; };
@@ -345,10 +427,7 @@ const SCREENS = {
         ${st.pref === "福島県" ? (() => { const f = fyMedians(id), a = f[0], b = f[f.length - 1];
           return `<tr><th>値が高めの理由</th><td>東京電力福島第一原発事故の影響<small>2011年の事故で地表に沈着した放射性セシウムが残っているため、自然放射線だけの地点より高くなっています。セシウムの減衰や雨による流出で年々下がっており、年度の中央値は ${a[0]}年度 ${fmt(a[1])} → ${b[0]}年度 ${fmt(b[1])} μSv/h です${st.moved_from ? `（${jp(st.moved_from.until).replace(/\d+日$/,"")}に移設。移設後の値で比較）` : ""}。</small></td></tr>`; })() : ""}
       </table></div>
-      <div class="sec"><div class="row"><h3 style="margin:0">過去1年間の推移</h3>
-        <button class="btn sm" id="b-play1" type="button">${ICON.play}再生</button></div>
-        <div class="chart" id="chart">${lineChart(st, Math.max(0, S.last - 364), S.last, S.last)}</div>
-        <p class="note" id="chart-note">縦軸は0からです。青い帯が平常の範囲を示します。</p></div>
+      <div class="sec"><h3>値の推移</h3><div id="chart-block">${chartBlock(st)}</div></div>
       <div class="sec">${nextBtn("station") || `<button class="btn block" data-back type="button">全国の表示に戻る</button>`}</div>`;
   },
   play(){
@@ -392,11 +471,19 @@ function footText(){
 }
 const WIRES = {
   home(){ $("#b-near").onclick = locate; $("#pref").onchange = e => e.target.value && openStation(e.target.value); fitJapan(); },
-  station({id}){ flyTo(S.by[id]); $("#b-play1").onclick = () => playStation(S.by[id]); },
+  station({id}){ flyTo(S.by[id]); wireStationChart(S.by[id]); },
   play(){ fitJapan(); $("#b-playall").onclick = playAll; },
   compare(){ fitJapan(); S.done.compare = true; },
   learn(){},
 };
+function wireStationChart(st){
+  S.touching = false; readout(CH.i1); wireChart();
+  const p = $("#b-play1"); if (p) p.onclick = () => playStation(st);
+  document.querySelectorAll("[data-range]").forEach(b => b.onclick = () => {
+    if (S.range === b.dataset.range) return; stopPlay(); S.range = b.dataset.range;
+    $("#bigv").textContent = fmt(val(st.id, S.last)); $("#chart-block").innerHTML = chartBlock(st); wireStationChart(st);
+  });
+}
 function setSheet(open){
   const p = $("#panel"); p.classList.toggle("collapsed", !open); $("#grip").setAttribute("aria-expanded", String(open));
   if (!open) p.scrollTop = 0;
@@ -432,11 +519,12 @@ function playStation(st){
   timer = setInterval(() => {
     const v = val(st.id, i); if (v != null){ lo = Math.min(lo, v); hi = Math.max(hi, v); $("#bigv").textContent = fmt(v); }
     $("#chart").innerHTML = lineChart(st, i0, S.last, i);
+    $("#readout").innerHTML = `<span>${jp(iso(i))}</span><b class="num">${v == null ? "欠測" : fmt(v) + " μSv/h"}</b>`;
     i += 3;
     if (i > S.last){
       clearInterval(timer); timer = null; S.playing = false; S.done.play = true;
       $("#b-play1").innerHTML = ICON.play + "もう一度"; $("#bigv").textContent = fmt(val(st.id, S.last));
-      $("#chart").innerHTML = lineChart(st, i0, S.last, S.last);
+      $("#chart").innerHTML = lineChart(st, i0, S.last, S.last); readout(S.last);
       $("#chart-note").innerHTML = `過去1年間の値は ${fmt(lo)}〜${fmt(hi)} μSv/h の範囲でした。`;
     }
   }, 16);
