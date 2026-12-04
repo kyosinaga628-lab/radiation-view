@@ -18,7 +18,8 @@
 *{box-sizing:border-box}
 html,body{margin:0;height:100%;overflow:hidden}
 button,select{font:inherit;color:inherit}
-button{cursor:pointer}
+button{cursor:pointer;touch-action:manipulation}
+a,summary,select{touch-action:manipulation}
 .num{font-variant-numeric:tabular-nums}
 svg.i{width:16px;height:16px;flex:none;stroke:currentColor;fill:none;stroke-width:2;stroke-linecap:round;stroke-linejoin:round}
 
@@ -49,7 +50,14 @@ header .sp{flex:1}
 /* panel */
 .panel{position:fixed;z-index:1001;background:#fff;overflow:auto;-webkit-overflow-scrolling:touch}
 @media (max-width:799px){
-  .panel{left:0;right:0;bottom:0;max-height:62vh;border-top:1px solid var(--border);border-radius:var(--radius) var(--radius) 0 0;box-shadow:0 -4px 16px rgba(0,0,0,.08);padding-bottom:env(safe-area-inset-bottom)}
+  .panel{left:0;right:0;bottom:0;max-height:62vh;max-height:62dvh;border-top:1px solid var(--border);border-radius:12px 12px 0 0;box-shadow:0 -4px 16px rgba(0,0,0,.08);padding-bottom:env(safe-area-inset-bottom);transition:max-height .25s ease}
+  .panel.collapsed{max-height:calc(176px + env(safe-area-inset-bottom));overflow:hidden}
+  .grip{display:flex;position:sticky;top:0;z-index:2;width:100%;height:28px;align-items:center;justify-content:center;background:#fff;border:0;padding:0;border-radius:12px 12px 0 0}
+  .grip i{width:40px;height:5px;border-radius:3px;background:var(--border2)}
+  .grip + #panel-body .sec:first-child{padding-top:4px}
+  header .btn{height:44px;min-width:44px}
+  .btn.sm{height:40px}
+  .leaflet-control-zoom{display:none}
   header .meta{display:none}
   .hide-sm{display:none}
   .legend{left:8px;right:8px;top:calc(var(--header) + env(safe-area-inset-top) + 6px);display:flex;flex-wrap:wrap;gap:2px 10px;padding:4px 8px;font-size:10.5px}
@@ -62,12 +70,13 @@ header .sp{flex:1}
   .legend .short{display:none}
 }
 @media (min-width:800px){
+  .grip{display:none}
   .panel{top:calc(var(--header) + env(safe-area-inset-top));left:0;bottom:0;width:380px;border-right:1px solid var(--border)}
   #map{left:380px}
 }
 .sec{padding:16px}
 .sec + .sec{border-top:1px solid var(--border)}
-.crumb{display:inline-flex;align-items:center;gap:4px;font-size:13px;color:var(--muted);background:none;border:0;padding:0;margin-bottom:10px}
+.crumb{display:inline-flex;align-items:center;gap:4px;font-size:13px;color:var(--muted);background:none;border:0;padding:0 8px 0 0;min-height:40px;margin:-8px 0 2px}
 .crumb:hover{color:var(--fg)}
 h2{font-size:18px;margin:0;font-weight:700}
 h3{font-size:13px;margin:0 0 8px;font-weight:700;color:var(--fg)}
@@ -80,7 +89,7 @@ p{margin:0}
 .status svg{margin-top:2px;color:var(--green)} .status.hi svg{color:var(--hi)}
 .status b{display:block;font-size:14.5px}
 .status span{font-size:12.5px;color:var(--muted)}
-select{width:100%;height:44px;border:1px solid var(--border2);border-radius:6px;padding:0 10px;background:#fff;font-size:14px;margin-top:8px}
+select{width:100%;height:44px;border:1px solid var(--border2);border-radius:6px;padding:0 10px;background:#fff;font-size:16px;margin-top:8px}
 .menu{list-style:none;margin:0;padding:0;border:1px solid var(--border);border-radius:var(--radius);overflow:hidden}
 .menu button{width:100%;display:flex;align-items:center;gap:10px;background:#fff;border:0;border-bottom:1px solid var(--border);padding:12px 12px;text-align:left;min-height:52px}
 .menu li:last-child button{border-bottom:0}
@@ -123,8 +132,9 @@ table.kv td small{display:block;font-weight:400;color:var(--muted);font-size:11.
 @media (min-width:800px){.timebar{left:calc(50% + 190px)}}
 .timebar.on{display:flex}
 .timebar small{font-weight:500;color:var(--muted);font-size:12px}
-.faq details{border-bottom:1px solid var(--border);padding:11px 0}
-.faq summary{font-weight:600;font-size:13.5px;list-style:none;cursor:pointer;display:flex;justify-content:space-between;gap:8px}
+.faq details{border-bottom:1px solid var(--border);padding:0}
+.faq summary{font-weight:600;font-size:13.5px;list-style:none;cursor:pointer;display:flex;justify-content:space-between;align-items:center;gap:8px;min-height:44px;padding:8px 0}
+.faq details p{margin:0 0 12px}
 .faq summary::-webkit-details-marker{display:none}
 .faq summary::after{content:"+";color:var(--muted)} .faq details[open] summary::after{content:"−"}
 .faq p{font-size:13px;line-height:1.75;color:#404040;margin-top:6px}
@@ -145,7 +155,7 @@ a{color:var(--link)}
 <div id="map" role="application" aria-label="全国の測定地点の地図"></div>
 <div class="legend" id="legend"></div>
 <div class="timebar" id="timebar"><span id="tb-date" class="num"></span><small id="tb-ok"></small></div>
-<section class="panel" id="panel" aria-live="polite"></section>
+<section class="panel" id="panel"><button class="grip" id="grip" type="button" aria-label="パネルの開閉" aria-expanded="true"><i></i></button><div id="panel-body" aria-live="polite"></div></section>
 
 <script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
 <script>
@@ -198,7 +208,8 @@ const mobile = () => innerWidth < 800;
 const panelH = () => mobile() ? $("#panel").offsetHeight : 0;
 function fitJapan(){ map.fitBounds(JAPAN, {paddingTopLeft:[10, mobile() ? 34 : 10], paddingBottomRight:[mobile() ? 10 : 150, 10 + panelH()]}); }
 function flyTo(st, z = 7){
-  const pt = map.project([st.lat, st.lon], z).add([0, panelH() / 2]);
+  const top = mobile() ? $("#legend").getBoundingClientRect().bottom - $("#map").getBoundingClientRect().top : 0;
+  const pt = map.project([st.lat, st.lon], z).add([0, (panelH() - top) / 2]);
   map.flyTo(map.unproject(pt, z), z, {duration:.6});
 }
 function styleOf(st){
@@ -210,7 +221,7 @@ function styleOf(st){
   return {...s, fillColor: levelOf(v)[2]};
 }
 function drawMarkers(){
-  const showAll = map.getZoom() >= 6.5;
+  const showAll = map.getZoom() >= 6.5 && !(S.sel && mobile());
   for (const st of S.st){
     const m = S.markers[st.id], v = val(st.id, S.idx), hi = v != null && status(st, v).k === "hi";
     m.setStyle(styleOf(st));
@@ -228,6 +239,7 @@ function buildMarkers(){
     S.markers[st.id] = m;
   }
   map.on("zoomend", drawMarkers);
+  map.on("dragstart", () => { if (mobile()) setSheet(false); });
 }
 function renderLegend(){
   const el = $("#legend");
@@ -385,10 +397,14 @@ const WIRES = {
   compare(){ fitJapan(); S.done.compare = true; },
   learn(){},
 };
+function setSheet(open){
+  const p = $("#panel"); p.classList.toggle("collapsed", !open); $("#grip").setAttribute("aria-expanded", String(open));
+  if (!open) p.scrollTop = 0;
+}
 function go(view, opt = {}){
   stopPlay();
   S.view = view; if (view === "home") S.sel = null;
-  const p = $("#panel"); p.innerHTML = SCREENS[view](opt); p.scrollTop = 0;
+  $("#panel-body").innerHTML = SCREENS[view](opt); $("#panel").scrollTop = 0; setSheet(true);
   drawMarkers(); WIRES[view](opt);
 }
 document.addEventListener("click", e => {
@@ -451,9 +467,11 @@ function playAll(){
   S.start = Date.parse(ser.start + "T00:00:00Z"); S.last = S.ser[st[0].id].length - 1; S.idx = S.last;
   $("#hdr-meta").textContent = `環境放射能水準調査（モニタリングポスト）${jp(iso(S.last))}`;
   map.fitBounds(JAPAN); buildMarkers();
+  $("#grip").onclick = () => setSheet($("#panel").classList.contains("collapsed"));
+  $("#panel").addEventListener("click", e => { if ($("#panel").classList.contains("collapsed") && !e.target.closest("#grip")) { e.preventDefault(); e.stopPropagation(); setSheet(true); } }, true);
   $("#b-locate").onclick = locate; $("#b-help").onclick = () => go("learn");
   go("home");
-})().catch(e => { $("#panel").innerHTML = `<div class="sec">データを読み込めませんでした。</div>`; console.error(e); });
+})().catch(e => { $("#panel-body").innerHTML = `<div class="sec">データを読み込めませんでした。</div>`; console.error(e); });
 </script>
 </body>
 </html>
