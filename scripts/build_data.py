@@ -111,7 +111,8 @@ def main():
     vals: dict[str, dict[dt.date, float]] = {}
     for fy in sorted(zips):
         for r in rows_from_zip(zips[fy]):
-            if r.get("備考", "").strip() != MP_NOTE or r.get("単位", "").strip() != "μSv/h":
+            # 「…測定値。1ｍ高さの値（推計）については調整中。」のような追記つきの行も含める
+            if not r.get("備考", "").strip().startswith(MP_NOTE) or r.get("単位", "").strip() != "μSv/h":
                 continue
             try:
                 v = float(r["値"])

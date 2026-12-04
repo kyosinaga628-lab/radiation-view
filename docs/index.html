@@ -139,6 +139,8 @@ table.fy th:first-child,table.fy td:first-child{text-align:left}
 table.fy td small{color:var(--muted);font-size:11px}
 table.fy td.miss{color:var(--muted);font-size:12px}
 .row{display:flex;align-items:center;justify-content:space-between;gap:8px;margin-bottom:6px}
+.age{display:flex;gap:6px;align-items:flex-start;margin-top:8px;padding:7px 10px;border:1px solid var(--border);border-radius:6px;background:var(--soft2);font-size:12.5px;line-height:1.6;color:#404040}
+.age svg{margin-top:2px;color:var(--muted)} .age a{color:var(--link)}
 .note{font-size:12px;color:var(--muted);line-height:1.65;margin-top:6px}
 .big-num{font-size:30px;font-weight:700;color:var(--green)}
 .timebar{position:fixed;z-index:1000;left:50%;transform:translateX(-50%);top:calc(var(--header) + env(safe-area-inset-top) + 10px);background:#fff;border:1px solid var(--border);border-radius:6px;
@@ -189,6 +191,7 @@ const ICON = {
   chev:'<svg class="i chev" viewBox="0 0 24 24"><path d="m9 6 6 6-6 6"/></svg>',
   back:'<svg class="i" viewBox="0 0 24 24"><path d="m15 6-6 6 6 6"/></svg>',
   play:'<svg class="i" viewBox="0 0 24 24" style="fill:currentColor;stroke:none"><path d="M8 5v14l11-7z"/></svg>',
+  clock:'<svg class="i" viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 2"/></svg>',
   stop:'<svg class="i" viewBox="0 0 24 24" style="fill:currentColor;stroke:none"><rect x="6" y="6" width="12" height="12" rx="1"/></svg>',
 };
 const STEPS = [["play","1年間の変化を再生","毎日どのくらい変わるかを見る"],["compare","全国の地点と比較","高い地点・低い地点の理由"],["learn","数値の見かた","単位と判断の目安"]];
@@ -197,6 +200,8 @@ const S = {st:[], by:{}, ser:null, start:0, last:0, idx:0, sel:null, view:"home"
 /* ---------- data ---------- */
 const val = (id, i) => { const v = S.ser[id][i]; return v == null ? null : v / 1000; };
 const iso = i => new Date(S.start + i * DAY).toISOString().slice(0,10);
+/* 今日から見た、その日の値の古さ（確定値は公表まで数か月かかる） */
+const ago = i => { const d = Math.floor((Date.now() - S.start) / DAY) - i; return d < 45 ? `${Math.max(d, 0)}日前` : `約${Math.round(d / 30.44)}か月前`; };
 function status(st, v){
   if (v == null) return {k:"miss", t:"欠測"};
   if (v > st.p99) return {k:"hi", t:"平常の範囲より高め"};
@@ -398,7 +403,7 @@ const SCREENS = {
     return `<div class="sec">
         <div class="status ${hiN ? "hi" : ""}">${hiN ? ICON.up : ICON.check}<div>
           <b>${hiN ? `${hiN}地点で平常の範囲より高め` : `${c.n - c.miss}地点すべて平常の範囲内`}</b>
-          <span>${jp(iso(S.idx))} 9〜10時の測定値${hiN ? "（多くは降雨による一時的な上昇）" : ""}</span></div></div>
+          <span>${jp(iso(S.idx))} 9〜10時の測定値（${ago(S.idx)}の確定値）${hiN ? "。多くは降雨による一時的な上昇です" : ""}</span></div></div>
       </div>
       <div class="sec">
         <h3>地点を選ぶ</h3>
@@ -416,7 +421,8 @@ const SCREENS = {
         <div class="sub">${st.city}・${st.name}</div><h2>${st.pref}</h2>
         <div class="value"><span class="v num" id="bigv">${fmt(v)}</span><span class="u">μSv/h</span></div>
         <span class="tag ${s.k}">${s.k === "hi" ? ICON.up : s.k === "ok" ? ICON.check : ""}${s.t}</span>
-        <p class="sub" style="margin-top:6px">${jp(iso(S.idx))} 9〜10時</p>
+        <p class="sub" style="margin-top:6px">${jp(iso(S.idx))} 9〜10時の確定値</p>
+        <p class="age">${ICON.clock}<span><b>${ago(S.idx)}</b>の値です。現在の値は<a href="https://www.ramis.nra.go.jp/" target="_blank" rel="noopener">原子力規制委員会のサイト</a>で確認できます。</span></p>
         ${gauge(v)}
       </div>
       <div class="sec"><table class="kv">
@@ -455,7 +461,8 @@ const SCREENS = {
       ["0.23 μSv/h とは", "東京電力福島第一原子力発電所事故の後、除染を行う地域の目安として用いられた値です。追加被ばく線量が年間1 mSvとなるよう、1日のうち屋外8時間・屋内16時間などの条件を仮定して算出されています。"],
       ["値が上がる日があるのはなぜか", "主な原因は降雨・降雪です。大気中の天然の放射性物質（ラドンの子孫核種）が雨や雪とともに地表に落ち、一時的に値が上がります。積雪時は地面からの放射線が遮られて値が下がります。"],
       ["欠測とは", "機器の点検・保守やデータ公表の都合で、その日の値がない状態です。異常を示すものではありません。"],
-      ["データの時点", "原子力規制委員会が公表する毎日9〜10時の確定値で、公表まで数か月かかります。最新の値（10分ごと）は放射線モニタリング情報共有・公表システムで確認できます。"],
+      ["データの時点", "原子力規制委員会が公表する毎日9〜10時の確定値で、公表まで数か月かかります。そのため表示している最新の値も数か月前のものです。現在の値（10分ごと）は放射線モニタリング情報共有・公表システムで確認できます。"],
+      ["2024年の値がないのはなぜか", "2024年1月〜12月の値は、元データ（放射性物質モニタリングデータの情報公開サイト）に掲載されていないため表示していません。測定に異常があったことを示すものではありません。"],
     ];
     S.done.learn = true;
     return `<div class="sec">${crumb()}<h2>数値の見かた</h2>${gauge(null)}</div>
@@ -553,7 +560,7 @@ function playAll(){
   const [st, ser, meta] = await Promise.all(["stations","series","meta"].map(n => fetch(`data/${n}.json`).then(r => r.json())));
   S.st = st; st.forEach(s => S.by[s.id] = s); S.ser = ser.values; S.meta = meta;
   S.start = Date.parse(ser.start + "T00:00:00Z"); S.last = S.ser[st[0].id].length - 1; S.idx = S.last;
-  $("#hdr-meta").textContent = `環境放射能水準調査（モニタリングポスト）${jp(iso(S.last))}`;
+  $("#hdr-meta").textContent = `環境放射能水準調査（モニタリングポスト）${jp(iso(S.last))}時点（${ago(S.last)}）`;
   map.fitBounds(JAPAN); buildMarkers();
   $("#grip").onclick = () => setSheet($("#panel").classList.contains("collapsed"));
   $("#panel").addEventListener("click", e => { if ($("#panel").classList.contains("collapsed") && !e.target.closest("#grip")) { e.preventDefault(); e.stopPropagation(); setSheet(true); } }, true);
