@@ -5,7 +5,17 @@
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <title>全国の放射線量マップ</title>
 <meta name="description" content="全国47地点のモニタリングポスト（環境放射能水準調査）の空間線量率を、平常時の範囲や判断の目安とあわせて地図で表示します。">
-<link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css">
+<meta name="theme-color" content="#ffffff">
+<meta name="format-detection" content="telephone=no">
+<link rel="canonical" href="https://kyosinaga628-lab.github.io/radiation-view/">
+<meta property="og:type" content="website">
+<meta property="og:locale" content="ja_JP">
+<meta property="og:title" content="全国の放射線量マップ">
+<meta property="og:description" content="全国47地点のモニタリングポストの空間線量率を、平常時の範囲や判断の目安とあわせて地図で表示します。">
+<meta property="og:url" content="https://kyosinaga628-lab.github.io/radiation-view/">
+<meta name="twitter:card" content="summary">
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='6' fill='%23348641'/%3E%3Ccircle cx='16' cy='16' r='7' fill='none' stroke='%23fff' stroke-width='3'/%3E%3Ccircle cx='16' cy='16' r='2.5' fill='%23fff'/%3E%3C/svg%3E">
+<link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css" integrity="sha256-p4NxAoJBhIIN+hmNHrzRCf9tD/miZyoHS5obTRR9BMY=" crossorigin="">
 <style>
 :root{
   --bg:#fff; --fg:#0a0a0a; --muted:#737373; --muted2:#a3a3a3; --border:#e5e5e5; --border2:#d4d4d4; --soft:#f5f5f5; --soft2:#fafafa;
@@ -154,9 +164,18 @@ table.fy td.miss{color:var(--muted);font-size:12px}
 .faq summary::-webkit-details-marker{display:none}
 .faq summary::after{content:"+";color:var(--muted)} .faq details[open] summary::after{content:"−"}
 .faq p{font-size:13px;line-height:1.75;color:#404040;margin-top:6px}
-.foot{font-size:11px;color:var(--muted2);line-height:1.6}
+.foot{font-size:11px;color:var(--muted);line-height:1.6}
 .foot a{color:var(--muted)}
 a{color:var(--link)}
+/* キーボード操作時のフォーカス表示 */
+:focus-visible{outline:2px solid var(--link);outline-offset:2px}
+.menu button:focus-visible,.tog button:focus-visible{outline-offset:-3px}
+h2:focus{outline:none}
+.loading,.err{padding:24px 16px;font-size:13.5px;line-height:1.75;color:#404040}
+.err b{display:block;color:#bf000f;margin-bottom:4px}
+@media (prefers-reduced-motion:reduce){
+  *,*::before,*::after{transition-duration:0s !important;animation-duration:0s !important;scroll-behavior:auto !important}
+}
 </style>
 </head>
 <body>
@@ -171,11 +190,19 @@ a{color:var(--link)}
 <div id="map" role="application" aria-label="全国の測定地点の地図"></div>
 <div class="legend" id="legend"></div>
 <div class="timebar" id="timebar"><span id="tb-date" class="num"></span><small id="tb-ok"></small></div>
-<section class="panel" id="panel"><button class="grip" id="grip" type="button" aria-label="パネルの開閉" aria-expanded="true"><i></i></button><div id="panel-body" aria-live="polite"></div></section>
+<main class="panel" id="panel"><button class="grip" id="grip" type="button" aria-label="パネルの開閉" aria-expanded="true" aria-controls="panel-body"><i></i></button><div id="panel-body"><p class="loading">データを読み込んでいます…</p></div></main>
+<noscript><div class="panel" style="z-index:1003"><p class="err"><b>JavaScript が無効です</b>このページは地図とグラフの表示に JavaScript を使います。ブラウザの設定で有効にしてください。</p></div></noscript>
 
-<script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
+<script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js" integrity="sha256-20nQCchB9co0qIjJZRGuk2/Z9VM+kNiyxNV1lvTlZBo=" crossorigin=""></script>
 <script>
 "use strict";
+/* 読み込みに失敗したときの表示（再読み込みボタン付き） */
+function showError(msg){
+  document.getElementById("panel-body").innerHTML = `<div class="err" role="alert"><b>${msg}</b>通信状況を確認して、もう一度お試しください。
+    <div style="margin-top:12px"><button class="btn" type="button" onclick="location.reload()">再読み込み</button></div></div>`;
+}
+if (!window.L){ showError("地図を読み込めませんでした"); throw new Error("Leaflet failed to load"); }
+const REDUCED = matchMedia("(prefers-reduced-motion: reduce)").matches;
 /* 空間線量率の4段階（原子力規制委員会「放射線モニタリング情報共有・公表システム」と同じ区分） */
 const LEVELS = [[0.01,0.5,"#2f7de1","0.5 μSv/h 未満","0.5未満"],[0.5,20,"#16a34a","0.5〜20 μSv/h","0.5〜20"],[20,500,"#f5b100","20〜500 μSv/h","20〜500"],[500,1000,"#e40014","500 μSv/h 以上","500以上"]];
 const XRAY_USV = 60;   // 胸部X線撮影1回 約0.06 mSv
@@ -229,7 +256,8 @@ function fitJapan(){ map.fitBounds(JAPAN, {paddingTopLeft:[10, mobile() ? 34 : 1
 function flyTo(st, z = 7){
   const top = mobile() ? $("#legend").getBoundingClientRect().bottom - $("#map").getBoundingClientRect().top : 0;
   const pt = map.project([st.lat, st.lon], z).add([0, (panelH() - top) / 2]);
-  map.flyTo(map.unproject(pt, z), z, {duration:.6});
+  if (REDUCED) map.setView(map.unproject(pt, z), z, {animate:false});
+  else map.flyTo(map.unproject(pt, z), z, {duration:.6});
 }
 function styleOf(st){
   const v = val(st.id, S.idx), sel = S.sel === st.id;
@@ -434,7 +462,8 @@ const SCREENS = {
           return `<tr><th>値が高めの理由</th><td>東京電力福島第一原発事故の影響<small>2011年の事故で地表に沈着した放射性セシウムが残っているため、自然放射線だけの地点より高くなっています。セシウムの減衰や雨による流出で年々下がっており、年度の中央値は ${a[0]}年度 ${fmt(a[1])} → ${b[0]}年度 ${fmt(b[1])} μSv/h です${st.moved_from ? `（${jp(st.moved_from.until).replace(/\d+日$/,"")}に移設。移設後の値で比較）` : ""}。</small></td></tr>`; })() : ""}
       </table></div>
       <div class="sec"><h3>値の推移</h3><div id="chart-block">${chartBlock(st)}</div></div>
-      <div class="sec">${nextBtn("station") || `<button class="btn block" data-back type="button">全国の表示に戻る</button>`}</div>`;
+      <div class="sec"><button class="btn block" id="b-share" type="button">この地点のリンクをコピー</button>
+        <div style="margin-top:8px">${nextBtn("station") || `<button class="btn block" data-back type="button">全国の表示に戻る</button>`}</div></div>`;
   },
   play(){
     return `<div class="sec">${crumb()}<h2>1年間の変化を再生</h2>
@@ -478,7 +507,7 @@ function footText(){
 }
 const WIRES = {
   home(){ $("#b-near").onclick = locate; $("#pref").onchange = e => e.target.value && openStation(e.target.value); fitJapan(); },
-  station({id}){ flyTo(S.by[id]); wireStationChart(S.by[id]); },
+  station({id}){ flyTo(S.by[id]); wireStationChart(S.by[id]); $("#b-share").onclick = share; },
   play(){ fitJapan(); $("#b-playall").onclick = playAll; },
   compare(){ fitJapan(); S.done.compare = true; },
   learn(){},
@@ -495,19 +524,44 @@ function setSheet(open){
   const p = $("#panel"); p.classList.toggle("collapsed", !open); $("#grip").setAttribute("aria-expanded", String(open));
   if (!open) p.scrollTop = 0;
 }
-function go(view, opt = {}){
+/* 画面の状態を URL（#station/P13 など）に持たせ、共有リンクとブラウザの「戻る」に対応する */
+const TITLE = document.title;
+const hashOf = (view, opt) => view === "home" ? "" : view === "station" ? `#station/${opt.id}` : `#${view}`;
+function fromHash(){
+  const [v, id] = location.hash.slice(1).split("/");
+  if (v === "station" && S.by[id]) return ["station", {id}];
+  if (SCREENS[v] && v !== "station" && v !== "home") return [v, {}];
+  return ["home", {}];
+}
+function go(view, opt = {}, {push = true, focus = true} = {}){
   stopPlay();
-  S.view = view; if (view === "home") S.sel = null;
+  S.view = view; if (view === "home") S.sel = null; if (view === "station") S.sel = opt.id;
   $("#panel-body").innerHTML = SCREENS[view](opt); $("#panel").scrollTop = 0; setSheet(true);
   drawMarkers(); WIRES[view](opt);
+  const h = hashOf(view, opt);
+  if (push && location.hash !== h) history.pushState(null, "", h || location.pathname + location.search);
+  const h2 = $("#panel-body h2");
+  document.title = h2 ? `${h2.textContent} | ${TITLE}` : TITLE;
+  if (focus && h2){ h2.tabIndex = -1; h2.focus({preventScroll:true}); }   // 画面が変わったことを読み上げ環境にも伝える
 }
+addEventListener("popstate", () => { const [v, o] = fromHash(); go(v, o, {push:false}); });
 document.addEventListener("click", e => {
   const g = e.target.closest("[data-go]"); if (g){ go(g.dataset.go); return; }
   if (e.target.closest("[data-back]")) go("home");
 });
-function openStation(id){ S.sel = id; go("station", {id}); }
+document.addEventListener("keydown", e => {
+  if (e.key === "Escape" && S.view !== "home" && !e.target.closest("select")) go("home");
+});
+function openStation(id){ go("station", {id}); }
+async function share(){
+  const b = $("#b-share"), url = location.href;
+  try { await navigator.clipboard.writeText(url); b.textContent = "リンクをコピーしました"; }
+  catch { prompt("このリンクをコピーしてください", url); }
+}
 function locate(){
-  const fail = () => { if (S.view !== "home") go("home"); const q = $("#pref"); q.focus(); q.insertAdjacentHTML("afterend", `<p class="note" style="color:#bf000f">現在地を取得できませんでした。都道府県から選んでください。</p>`); };
+  const fail = () => { if (S.view !== "home") go("home");
+    const q = $("#pref"); q.focus(); $("#geo-err")?.remove();
+    q.insertAdjacentHTML("afterend", `<p class="note" id="geo-err" role="alert" style="color:#bf000f">現在地を取得できませんでした。都道府県から選んでください。</p>`); };
   if (!navigator.geolocation) return fail();
   navigator.geolocation.getCurrentPosition(p => {
     const {latitude:la, longitude:lo} = p.coords;
@@ -557,7 +611,8 @@ function playAll(){
 
 /* ---------- boot ---------- */
 (async () => {
-  const [st, ser, meta] = await Promise.all(["stations","series","meta"].map(n => fetch(`data/${n}.json`).then(r => r.json())));
+  const [st, ser, meta] = await Promise.all(["stations","series","meta"].map(n => fetch(`data/${n}.json`, {cache:"no-cache"})
+    .then(r => { if (!r.ok) throw new Error(`${n}.json: HTTP ${r.status}`); return r.json(); })));
   S.st = st; st.forEach(s => S.by[s.id] = s); S.ser = ser.values; S.meta = meta;
   S.start = Date.parse(ser.start + "T00:00:00Z"); S.last = S.ser[st[0].id].length - 1; S.idx = S.last;
   $("#hdr-meta").textContent = `環境放射能水準調査（モニタリングポスト）${jp(iso(S.last))}時点（${ago(S.last)}）`;
@@ -565,8 +620,8 @@ function playAll(){
   $("#grip").onclick = () => setSheet($("#panel").classList.contains("collapsed"));
   $("#panel").addEventListener("click", e => { if ($("#panel").classList.contains("collapsed") && !e.target.closest("#grip")) { e.preventDefault(); e.stopPropagation(); setSheet(true); } }, true);
   $("#b-locate").onclick = locate; $("#b-help").onclick = () => go("learn");
-  go("home");
-})().catch(e => { $("#panel-body").innerHTML = `<div class="sec">データを読み込めませんでした。</div>`; console.error(e); });
+  const [v, o] = fromHash(); go(v, o, {push:false, focus:false});   // 共有リンクで開いたときはその画面から
+})().catch(e => { showError("データを読み込めませんでした"); console.error(e); });
 </script>
 </body>
 </html>
