@@ -15,7 +15,7 @@
 <meta property="og:url" content="https://kyosinaga628-lab.github.io/radiation-view/">
 <meta name="twitter:card" content="summary">
 <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='6' fill='%23348641'/%3E%3Ccircle cx='16' cy='16' r='7' fill='none' stroke='%23fff' stroke-width='3'/%3E%3Ccircle cx='16' cy='16' r='2.5' fill='%23fff'/%3E%3C/svg%3E">
-<link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css" integrity="sha256-p4NxAoJBhIIN+hmNHrzRCf9tD/miZyoHS5obTRR9BMY=" crossorigin="">
+<link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css" integrity="sha256-p4NxAoJBhIIN+hmNHrzRCf9tD/miZyoHS5obTRR9BMY=" crossorigin="anonymous" referrerpolicy="no-referrer">
 <style>
 :root{
   --bg:#fff; --fg:#0a0a0a; --muted:#737373; --muted2:#a3a3a3; --border:#e5e5e5; --border2:#d4d4d4; --soft:#f5f5f5; --soft2:#fafafa;
@@ -193,13 +193,14 @@ h2:focus{outline:none}
 <main class="panel" id="panel"><button class="grip" id="grip" type="button" aria-label="パネルの開閉" aria-expanded="true" aria-controls="panel-body"><i></i></button><div id="panel-body"><p class="loading">データを読み込んでいます…</p></div></main>
 <noscript><div class="panel" style="z-index:1003"><p class="err"><b>JavaScript が無効です</b>このページは地図とグラフの表示に JavaScript を使います。ブラウザの設定で有効にしてください。</p></div></noscript>
 
-<script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js" integrity="sha256-20nQCchB9co0qIjJZRGuk2/Z9VM+kNiyxNV1lvTlZBo=" crossorigin=""></script>
+<script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js" integrity="sha256-20nQCchB9co0qIjJZRGuk2/Z9VM+kNiyxNV1lvTlZBo=" crossorigin="anonymous" referrerpolicy="no-referrer"></script>
 <script>
 "use strict";
 /* 読み込みに失敗したときの表示（再読み込みボタン付き） */
 function showError(msg){
   document.getElementById("panel-body").innerHTML = `<div class="err" role="alert"><b>${msg}</b>通信状況を確認して、もう一度お試しください。
-    <div style="margin-top:12px"><button class="btn" type="button" onclick="location.reload()">再読み込み</button></div></div>`;
+    <div style="margin-top:12px"><button class="btn" type="button" id="b-reload">再読み込み</button></div></div>`;
+  document.getElementById("b-reload").addEventListener("click", () => location.reload());
 }
 if (!window.L){ showError("地図を読み込めませんでした"); throw new Error("Leaflet failed to load"); }
 const REDUCED = matchMedia("(prefers-reduced-motion: reduce)").matches;
@@ -529,8 +530,8 @@ const TITLE = document.title;
 const hashOf = (view, opt) => view === "home" ? "" : view === "station" ? `#station/${opt.id}` : `#${view}`;
 function fromHash(){
   const [v, id] = location.hash.slice(1).split("/");
-  if (v === "station" && S.by[id]) return ["station", {id}];
-  if (SCREENS[v] && v !== "station" && v !== "home") return [v, {}];
+  if (v === "station" && Object.hasOwn(S.by, id ?? "")) return ["station", {id}];
+  if (Object.hasOwn(SCREENS, v) && v !== "station" && v !== "home") return [v, {}];
   return ["home", {}];
 }
 function go(view, opt = {}, {push = true, focus = true} = {}){
@@ -613,6 +614,9 @@ function playAll(){
 (async () => {
   const [st, ser, meta] = await Promise.all(["stations","series","meta"].map(n => fetch(`data/${n}.json`, {cache:"no-cache"})
     .then(r => { if (!r.ok) throw new Error(`${n}.json: HTTP ${r.status}`); return r.json(); })));
+  /* 地点名などは外部データ由来なので、HTML に入れる前にここでまとめてエスケープする */
+  const esc = s => String(s).replace(/[&<>"']/g, c => `&#${c.charCodeAt(0)};`);
+  for (const s of st){ if (!/^P\d{2}$/.test(s.id)) throw new Error("invalid station id"); for (const k of ["pref","city","name"]) s[k] = esc(s[k]); }
   S.st = st; st.forEach(s => S.by[s.id] = s); S.ser = ser.values; S.meta = meta;
   S.start = Date.parse(ser.start + "T00:00:00Z"); S.last = S.ser[st[0].id].length - 1; S.idx = S.last;
   $("#hdr-meta").textContent = `環境放射能水準調査（モニタリングポスト）${jp(iso(S.last))}時点（${ago(S.last)}）`;
